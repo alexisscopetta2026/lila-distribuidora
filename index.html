@@ -1092,6 +1092,40 @@ input.no-spin {
   }
 }
 
+/* ============================================================
+   TECLADO ESTILO ETERNUM (solo compu) — ver js/teclado.js
+   ============================================================ */
+/* Menú principal */
+#p-menu{background:var(--bg2)}
+.menu-wrap{max-width:1000px;width:100%;margin:10px auto 0;outline:none}
+.menu-contenido{display:flex;gap:22px;align-items:flex-start}
+.menu-col{flex:1;background:var(--bg);border:1px solid var(--brd);border-radius:10px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.menu-col.previa{opacity:.6}
+.menu-tit{background:var(--PD);color:#fff;padding:10px 16px;font-weight:700;font-size:13px;letter-spacing:.6px}
+.menu-op{display:flex;align-items:center;gap:12px;padding:10px 16px;font-size:16px;cursor:pointer;border-bottom:1px solid var(--bg2);color:var(--txt);user-select:none}
+.menu-op:last-child{border-bottom:none}
+.menu-op .num{display:inline-flex;min-width:28px;height:28px;align-items:center;justify-content:center;border-radius:6px;background:var(--bg2);border:1px solid var(--brd);font-weight:700;font-family:Consolas,monospace;font-size:15px;color:var(--PD)}
+.menu-op:hover{background:var(--PL)}
+.menu-op.on{background:var(--P);color:#fff;font-weight:600}
+.menu-op.on .num{background:#fff;color:var(--P);border-color:#fff}
+.menu-op.on::after{content:'◀';margin-left:auto;font-size:13px}
+.menu-col.inactiva .menu-op.on{background:var(--PL);color:var(--PD)}
+.menu-col.inactiva .menu-op.on .num{background:var(--P);color:#fff;border-color:var(--P)}
+.menu-col.inactiva .menu-op.on::after{content:'▶'}
+.menu-vacio{padding:18px 16px;color:var(--txt2);font-size:14px}
+.menu-ayuda{max-width:1000px;margin:14px auto 0;font-size:12px;color:var(--txt2);text-align:center}
+.menu-wrap:focus-visible .menu-col:not(.inactiva):not(.previa){outline:2px solid var(--P);outline-offset:2px}
+
+/* Barra de teclas fija abajo */
+#keybar{display:none;position:fixed;left:0;right:0;bottom:0;height:26px;background:#1d2b24;color:#e8f5ef;font-size:12px;align-items:center;gap:18px;padding:0 14px;z-index:700;white-space:nowrap;overflow:hidden;font-family:inherit}
+body.con-keybar #keybar{display:flex}
+#keybar .k{display:inline-flex;align-items:center;gap:6px}
+#keybar kbd{background:#fff;color:#1d2b24;border-radius:4px;padding:1px 7px;font-family:inherit;font-weight:700;font-size:11px;box-shadow:0 1px 0 #8b9097}
+#keybar .k.dest kbd{background:#ffd54f}
+#keybar .k.off{opacity:.35}
+body.con-keybar .app-layout{height:calc(100vh - 68px)!important;max-height:calc(100vh - 68px)!important}
+body.con-keybar .sidebar{bottom:26px}
+body.con-keybar .mbg{bottom:26px}
 
 </style>
 </head>
@@ -1167,6 +1201,7 @@ input.no-spin {
 <div class="sidebar-overlay" id="sidebar-overlay" onclick="cerrarMenu()"></div>
 <div class="sidebar" id="sidebar" inert>
 
+  <button class="sidebar-dash" onclick="go('menu')" data-p="menu">🏠 Menú principal</button>
   <button class="sidebar-dash on" onclick="go('dash')" data-p="dash">📊 Dashboard</button>
   <button class="sidebar-dash" onclick="go('vendedor-home')" data-p="vendedor-home" style="display:none">🏠 Inicio</button>
 
@@ -1251,6 +1286,16 @@ input.no-spin {
 
 </div>
 <div class="body" id="main-body">
+
+<!-- MENÚ PRINCIPAL (solo compu). Lo arma js/teclado.js con los mismos grupos de la barra lateral. -->
+<div class="panel" id="p-menu">
+  <div class="scroll-content">
+    <div id="menu-wrap" class="menu-wrap" tabindex="0" aria-label="Menú principal">
+      <div id="menu-contenido" class="menu-contenido"></div>
+    </div>
+    <div class="menu-ayuda">↑ ↓ elegir · Enter o → entrar · ← o Fin volver · números: ir directo · Esc Esc vuelve acá desde cualquier pantalla</div>
+  </div>
+</div>
 
 <!-- DASHBOARD -->
 <div class="panel on" id="p-dash" style="display:flex; flex-direction:column; height:100%; width:100%; overflow:hidden; padding:14px;">   
@@ -5584,18 +5629,21 @@ input.no-spin {
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="js/app.js?v=20261126-02"></script>
-<script src="js/maestros.js?v=20261126-02"></script>
-<script src="js/ventas.js?v=20261126-02"></script>
-<script src="js/tesoreria.js?v=20261126-02"></script>
-<script src="js/contabilidad.js?v=20261126-02"></script>
-<script src="js/informes.js?v=20261126-02"></script>
-<script src="js/inf_productos.js?v=20261126-02"></script>
-<script src="js/logistica.js?v=20261126-02"></script>
-<script src="js/movil_header_observer.js?v=20261126-02"></script>
-<script src="js/instalar_app.js?v=20261126-02"></script>
-<script src="js/informe_fondos.js?v=20261126-02"></script>
-<script src="js/foxpro.js?v=20261126-02"></script>
+<script src="js/app.js?v=20261213-02"></script>
+<script src="js/maestros.js?v=20261213-02"></script>
+<script src="js/ventas.js?v=20261213-02"></script>
+<script src="js/tesoreria.js?v=20261213-02"></script>
+<script src="js/contabilidad.js?v=20261213-02"></script>
+<script src="js/informes.js?v=20261213-02"></script>
+<script src="js/inf_productos.js?v=20261213-02"></script>
+<script src="js/logistica.js?v=20261213-02"></script>
+<script src="js/movil_header_observer.js?v=20261213-02"></script>
+<script src="js/instalar_app.js?v=20261213-02"></script>
+<script src="js/informe_fondos.js?v=20261213-02"></script>
+<script src="js/foxpro.js?v=20261213-02"></script>
+<!-- Barra de teclas de la compu (la llena js/teclado.js) -->
+<div id="keybar" aria-hidden="true"></div>
+<script src="js/teclado.js?v=20261213-02"></script>
 
 <!-- ── Bottom sheet: edición de pedido móvil ── -->
 <div id="epm-backdrop"

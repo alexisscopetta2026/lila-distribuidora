@@ -986,13 +986,22 @@ function navStockBusq(e) {
   }
 }
 
+// ← → recorren TODAS las pestañas de la barra, en el orden en que se ven
+// (se leen de la barra misma: antes había una lista fija de 5 y las demás
+// quedaban afuera). De la última pasa a la primera. Si la pestaña marcada
+// no entra en pantalla, la barra se corre sola para mostrarla.
 function navInfTabs(e){
-  const tabs=['ventas','descuentos','clientes','productos','comisiones'];
-  const btns=tabs.map(t=>document.getElementById('inf-tab-'+t));
+  const btns=[...document.querySelectorAll('#inf-tabs-bar button[id^="inf-tab-"]')].filter(b=>b.offsetParent!==null);
   const idx=btns.indexOf(document.activeElement);
   if(idx<0)return;
-  if(e.key==='ArrowRight'){e.preventDefault();const next=btns[(idx+1)%btns.length];next.focus();next.click();}
-  if(e.key==='ArrowLeft'){e.preventDefault();const prev=btns[(idx-1+btns.length)%btns.length];prev.focus();prev.click();}
+  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+    e.preventDefault();
+    const paso=e.key==='ArrowRight'?1:-1;
+    const btn=btns[(idx+paso+btns.length)%btns.length];
+    btn.focus({preventScroll:true});
+    btn.scrollIntoView({block:'nearest',inline:'nearest'});
+    btn.click();
+  }
   if(e.key==='Tab'){e.preventDefault();
     // Ir al primer campo de la sección activa
     const sec=document.querySelector('[id^="inf-sec-"]:not([style*="display: none"]):not([style*="display:none"])');

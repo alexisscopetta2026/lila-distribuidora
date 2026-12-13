@@ -62,7 +62,7 @@ let _cliPg=1, _proPg=1, _remPg=1, _cobPg=1, _ccPg=1;
 const PP=200;
 
 // ─── VERSIONADO / AUTO-ACTUALIZACIÓN ───
-const APP_VERSION = '20261126-02';
+const APP_VERSION = '20261213-02';
 
 // IMPORTANTE: al hacer deploy, actualizar APP_VERSION aquí, CACHE_VERSION en
 // sw.js, Y el ?v= de cada <script src="js/..."> en index.html (sin eso el
@@ -277,11 +277,10 @@ function entrarApp(found) {
         if (items) items.style.display = '';
       });
       document.querySelectorAll('.sidebar-item,.sidebar-dash').forEach(b => b.classList.remove('on'));
-      const dashBtn = document.querySelector('.sidebar-dash[data-p="dash"]');
-      if (dashBtn) { dashBtn.classList.add('on'); }
-      go('dash');
+      // En la compu se arranca en el menú principal (teclado estilo Eternum,
+      // ver js/teclado.js). El Dashboard queda como opción 0 del menú.
+      go('menu');
       initSidebarKeyNav();
-      focoHamburguesa();
     }
     // Ahora sí: ocultar la pantalla de carga.
     const _loading = document.getElementById('app-cargando');
@@ -401,7 +400,7 @@ async function cargarTodo(){
   renderDash();renderPedidos();renderClientes();renderProductos();renderProveedores();renderRemitos();renderCobros();renderCC();renderCargas();renderGastos();renderNCs();
   poblarZonas();
   // Asegurar que el panel activo sea el correcto
-  if(!document.querySelector('.panel.on'))go('dash');
+  if(!document.querySelector('.panel.on'))go(usuarioActual?.vista==='movil'?'vendedor-home':'menu');
 }
 
 // ─── MOSTRAR/OCULTAR CONTRASEÑA EN LOGIN ───
@@ -503,30 +502,74 @@ function popupDetalle(titulo,subtitulo,bodyHTML){
   setTimeout(()=>document.getElementById('detalle-popup-cerrar')?.focus(),30);
 }
 
-// ─── TECLA F8: Grabar / Grabar e imprimir / Solo imprimir ───
-// Vale para cualquier formulario de carga, tenga o no comprobante imprimible.
-// "imprimir" queda en null en los formularios que no generan nada imprimible
-// (ahí el cartel solo ofrece Grabar). "editId" es el id del campo hidden que
-// indica edición de un registro ya guardado (si no hay, o si no hay imprimir,
-// "Solo imprimir" no tiene sentido y no se muestra).
+// ─── FORMULARIOS DE CARGA: F10 = Grabar · F8 = Limpiar ───
+// guardar / imprimir / editId → cartel de F10 (Grabar / Grabar e imprimir /
+//   Solo imprimir). "imprimir" queda en null en los formularios que no generan
+//   nada imprimible (ahí el cartel solo ofrece Grabar). "editId" es el campo
+//   hidden que indica edición de un registro ya guardado.
+// limpiar → F8: deja el formulario en blanco para empezar de nuevo. Si se
+//   estaba editando un registro ya guardado, lo vuelve a cargar tal como está
+//   en la base (descarta los cambios). Devuelve false si no hay nada abierto.
+// descartar → (solo formularios que no son modales) qué hacer al salir sin
+//   guardar con Esc Esc o Fin, después de que el usuario lo confirma.
+// tieneDatos → datos cargados que no están en ningún casillero (ej. la lista
+//   de productos de un pedido), para preguntar antes de salir o limpiar.
+// El manejo de F8, Esc Esc, Fin y Enter está en js/teclado.js.
+const _valorDe = id => document.getElementById(id)?.value || '';
 const _F8_FORMS={
-  'm-comprobante':{guardar:()=>guardarComprobante(),imprimir:id=>imprimirComprobante(id),editId:'comp-edit-id'},
-  'cob-form-inline':{guardar:()=>guardarCobro(),imprimir:id=>imprimirRecibo(id),editId:null},
-  'm-nc':{guardar:()=>guardarNC(),imprimir:id=>imprimirNC(id),editId:null},
-  'm-nd':{guardar:()=>guardarND(),imprimir:id=>imprimirNC(id),editId:null},
-  'm-pedido':{guardar:()=>guardarPedido(),imprimir:null,editId:null},
-  'm-cliente':{guardar:()=>guardarCliente(),imprimir:null,editId:null},
-  'm-producto':{guardar:()=>guardarProducto(),imprimir:null,editId:null},
-  'm-proveedor':{guardar:()=>guardarProveedor(),imprimir:null,editId:null},
-  'm-zona':{guardar:()=>guardarZona(),imprimir:null,editId:null},
-  'm-gasto':{guardar:()=>guardarGasto(),imprimir:null,editId:null},
-  'm-comp-ajuste':{guardar:()=>guardarAjusteComp(),imprimir:null,editId:null},
+  'm-comprobante':{guardar:()=>guardarComprobante(),imprimir:id=>imprimirComprobante(id),editId:'comp-edit-id',
+    limpiar:()=>{const id=_valorDe('comp-edit-id'); if(id)editarComprobante(+id); else abrirComprobante();}},
+  'cob-form-inline':{guardar:()=>guardarCobro(),imprimir:id=>imprimirRecibo(id),editId:null,
+    limpiar:()=>limpiarModalCobro(), descartar:()=>limpiarModalCobro()},
+  'm-nc':{guardar:()=>guardarNC(),imprimir:id=>imprimirNC(id),editId:null,
+    limpiar:()=>abrirNC(), tieneDatos:()=>_ncItems.length>0},
+  'm-nd':{guardar:()=>guardarND(),imprimir:id=>imprimirNC(id),editId:null,
+    limpiar:()=>abrirND()},
+  'm-pedido':{guardar:()=>guardarPedido(),imprimir:null,editId:null,
+    limpiar:()=>{const id=_valorDe('np-edit-id'); const p=id&&_pedidos.find(x=>String(x.id)===id); if(p)editarPedidoPC(p); else abrirPedido();},
+    tieneDatos:()=>!_valorDe('np-edit-id')&&_items.length>0},
+  'm-cliente':{guardar:()=>guardarCliente(),imprimir:null,editId:null,
+    limpiar:()=>{const id=_valorDe('cli-edit-id'); if(id)editarCliente(+id); else abrirCliente();}},
+  'm-producto':{guardar:()=>guardarProducto(),imprimir:null,editId:null,
+    limpiar:()=>{const id=_valorDe('pro-edit-id'); if(id)editarProducto(+id); else abrirProducto();}},
+  'm-proveedor':{guardar:()=>guardarProveedor(),imprimir:null,editId:null,
+    limpiar:()=>{const id=_valorDe('prov-edit-id'); if(id)editarProveedor(+id); else abrirProveedor();}},
+  'm-zona':{guardar:()=>guardarZona(),imprimir:null,editId:null,
+    limpiar:()=>{const id=_valorDe('zona-edit-id'); if(id)editarZona(+id); else abrirZona();}},
+  'm-gasto':{guardar:()=>guardarGasto(),imprimir:null,editId:null,
+    limpiar:()=>abrirGasto()},
+  'm-comp-ajuste':{guardar:()=>guardarAjusteComp(),imprimir:null,editId:null,
+    limpiar:()=>abrirAjusteComp(+_valorDe('ca-comp-id'),_valorDe('ca-tipo')), tieneDatos:()=>_caItems.length>0},
   'm-carga':{guardar:()=>guardarCarga(),imprimir:null,editId:null},
-  'p-remito-rapido':{guardar:()=>emitirRemitoRapido(),imprimir:()=>imprimirRemito(true),editId:null},
-  'tp-pagos':{guardar:()=>guardarPago(),imprimir:null,editId:null},
-  'tp-concil':{guardar:()=>guardarMovBanc(),imprimir:null,editId:null},
-  'stock-conteo-section':{guardar:()=>guardarConteo(),imprimir:null,editId:null},
+  'p-remito-rapido':{guardar:()=>emitirRemitoRapido(),imprimir:()=>imprimirRemito(true),editId:null,
+    limpiar:()=>limpiarRR(), descartar:()=>limpiarRR(), tieneDatos:()=>_rrItems.length>0},
+  'tp-pagos':{guardar:()=>guardarPago(),imprimir:null,editId:null,
+    limpiar:()=>{const w=document.getElementById('pag-form-wrap'); if(!w||w.offsetParent===null)return false; ocultarFormPago(); mostrarFormPago();},
+    descartar:()=>ocultarFormPago(), tieneDatos:()=>_chequesSeleccionadosPago.length>0},
+  'tp-concil':{guardar:()=>guardarMovBanc(),imprimir:null,editId:null,
+    limpiar:()=>{['conc-importe','conc-desc'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});},
+    descartar:()=>{['conc-importe','conc-desc'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});}},
+  'stock-conteo-section':{guardar:()=>guardarConteo(),imprimir:null,editId:null,
+    limpiar:()=>iniciarConteo(), tieneDatos:()=>Object.keys(_conteoActual).length>0},
 };
+
+// Contenedor visible de un formulario de carga (los modales primero, porque
+// tapan a los formularios fijos de la pantalla). Devuelve el elemento o null.
+function _formVisible(cont){
+  // Los modales .mbg son position:fixed → offsetParent siempre da null, hay que mirar la clase .on.
+  // El resto (secciones inline como cob-form-inline) se ocultan/muestran con display, ahí sí sirve offsetParent.
+  return cont.classList.contains('mbg')?cont.classList.contains('on'):cont.offsetParent!==null;
+}
+function _formCargaActivo(){
+  let fijo=null;
+  for(const id in _F8_FORMS){
+    const cont=document.getElementById(id);
+    if(!cont||!_formVisible(cont))continue;
+    if(cont.classList.contains('mbg'))return cont;
+    if(!fijo)fijo=cont;
+  }
+  return fijo;
+}
 let _f8Cfg=null;
 
 function _f8AbrirPopup(cfg){
@@ -537,7 +580,7 @@ function _f8AbrirPopup(cfg){
     ${cfg.imprimir?`<button class="btn P" style="padding:14px;font-size:14px" onclick="_f8Ejecutar('grabarImprimir')">💾🖨️ Grabar e imprimir</button>`:''}
     ${cfg.imprimir&&idExistente?`<button class="btn" style="padding:14px;font-size:14px" onclick="_f8Ejecutar('soloImprimir')">🖨️ Solo imprimir</button>`:''}
   </div>`;
-  popupDetalle('¿Qué querés hacer? (F8)','',body);
+  popupDetalle('¿Qué querés hacer? (F10)','',body);
   // Foco en el primer botón para poder elegir con flechas ↑↓ + Enter, sin mouse
   setTimeout(()=>document.querySelector('#f8-botonera button')?.focus(),30);
 }
@@ -565,19 +608,14 @@ async function _f8Ejecutar(accion){
   if(accion==='grabarImprimir'&&id&&_f8Cfg.imprimir)_f8Cfg.imprimir(id);
 }
 
+// F10 = Grabar (antes era F8; F8 ahora limpia el formulario, ver teclado.js).
 document.addEventListener('keydown',e=>{
-  if(e.key!=='F8')return;
-  for(const contId in _F8_FORMS){
-    const cont=document.getElementById(contId);
-    if(!cont)continue;
-    // Los modales .mbg son position:fixed → offsetParent siempre da null, hay que mirar la clase .on.
-    // El resto (secciones inline como cob-form-inline) se ocultan/muestran con display, ahí sí sirve offsetParent.
-    const visible=cont.classList.contains('mbg')?cont.classList.contains('on'):cont.offsetParent!==null;
-    if(!visible)continue;
-    e.preventDefault();
-    _f8AbrirPopup(_F8_FORMS[contId]);
-    return;
-  }
+  if(e.key!=='F10'||e.defaultPrevented)return;
+  if(document.getElementById('detalle-popup'))return; // el cartel ya está abierto
+  const cont=_formCargaActivo();
+  if(!cont)return;
+  e.preventDefault();
+  _f8AbrirPopup(_F8_FORMS[cont.id]);
 });
 
 // Autofiltro por columna: soporta texto libre (includes) y comparación numérica (>500, <=100, etc.)
@@ -633,10 +671,18 @@ function toast(msg,tipo='ok',ms=2800){
 //   · opciones.textoCancelar  → texto del botón de cancelar (default: 'Cancelar')
 //   · opciones.peligro        → true (default) pinta el botón OK en rojo
 //                               (para acciones destructivas como eliminar)
+//   · opciones.enterCancela   → true: Enter elige Cancelar (y el foco arranca
+//                               ahí), para que un Enter por costumbre no
+//                               borre nada. S = Sí, N = No en ese caso.
+let _confCerrarActual = null;  // cierra el cartel abierto (si se abre otro encima, el anterior se cancela)
 function _confirmar(mensaje, opciones){
   const opts = opciones || {};
   return new Promise(resolve => {
+    if(_confCerrarActual) _confCerrarActual(false);
     document.getElementById('_conf-popup')?.remove();
+    // Dónde estaba el cursor: al cerrar el cartel vuelve ahí (si no, quedaba
+    // en ningún lado y el teclado parecía no responder).
+    const focoPrevio = document.activeElement;
     const ov = document.createElement('div');
     ov.id = '_conf-popup';
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px';
@@ -660,20 +706,29 @@ function _confirmar(mensaje, opciones){
     const cerrar = (val) => {
       if(resuelto) return;
       resuelto = true;
+      if(_confCerrarActual === cerrar) _confCerrarActual = null;
       document.removeEventListener('keydown', keyHandler, true);
       ov.remove();
+      const act = document.activeElement;
+      if(focoPrevio && focoPrevio !== document.body && focoPrevio.isConnected && focoPrevio.getClientRects().length
+         && (!act || act === document.body)){
+        try{ focoPrevio.focus({preventScroll:true}); }catch(e){}
+      }
       resolve(val);
     };
+    _confCerrarActual = cerrar;
     const keyHandler = (e) => {
+      const k = (e.key||'').toLowerCase();
       if(e.key === 'Escape'){ e.stopPropagation(); e.preventDefault(); cerrar(false); }
-      else if(e.key === 'Enter'){ e.stopPropagation(); e.preventDefault(); cerrar(true); }
+      else if(e.key === 'Enter'){ e.stopPropagation(); e.preventDefault(); cerrar(opts.enterCancela ? false : true); }
+      else if(opts.enterCancela && (k === 's' || k === 'n')){ e.stopPropagation(); e.preventDefault(); cerrar(k === 's'); }
     };
     ov.querySelector('#_conf-si').onclick = () => cerrar(true);
     ov.querySelector('#_conf-no').onclick = () => cerrar(false);
     ov.onclick = (e) => { if(e.target === ov) cerrar(false); };
     // capture=true para que atrape Enter/Escape antes que los handlers globales
     document.addEventListener('keydown', keyHandler, true);
-    setTimeout(()=>ov.querySelector('#_conf-si')?.focus(), 40);
+    setTimeout(()=>ov.querySelector(opts.enterCancela ? '#_conf-no' : '#_conf-si')?.focus(), 40);
   });
 }
 
@@ -721,19 +776,19 @@ function volverAdmin() {
   usuarioActual.vista = 'escritorio';
   usuarioActual.rol = 'admin';
   mostrarVistaEscritorio();
-  go('dash');
+  go('menu');
   toast('💻 Cambiado a modo administrador');
 }
 
 // Vuelve al inicio según el contexto del usuario:
-//   · Admin en escritorio       → dashboard
+//   · Admin en escritorio       → menú principal
 //   · Vendedor/repartidor móvil → vendedor-home
 function irAlHome(){
   if(!usuarioActual) return;
   const esMovilNav = usuarioActual?.vista === 'movil'
     || usuarioActual?.rol === 'vendedor'
     || usuarioActual?.rol === 'repartidor';
-  go(esMovilNav ? 'vendedor-home' : 'dash');
+  go(esMovilNav ? 'vendedor-home' : 'menu');
 }
 
 // Alternar Vendedor/Repartidor en el mismo celular (mauricio, alexis, david:
@@ -857,15 +912,9 @@ document.addEventListener('keydown',e=>{
     // Si hay un acordeón del sidebar abierto, colapsarlo primero
     const sidebarGroupOpen=document.querySelector('.sidebar-group.open');
     if(sidebarGroupOpen){toggleSidebar(sidebarGroupOpen.id.replace('sg-',''));return;}
-    // Retroceso general: cerrar el menú hamburguesa (si está abierto) y volver al menú principal
-    const esMovilNav=usuarioActual?.rol==='vendedor'||usuarioActual?.rol==='repartidor';
-    const home=esMovilNav?'vendedor-home':'dash';
-    const sidebarAbierto=document.getElementById('sidebar')?.classList.contains('open');
-    const panelActual=document.querySelector('.panel.on')?.id?.replace('p-','');
-    if(sidebarAbierto)cerrarMenu();
-    if(panelActual&&panelActual!==home)go(home);
-    // Punto de partida: en escritorio, Escape siempre termina con foco en la hamburguesa
-    if(!esMovilNav)focoHamburguesa();
+    // Esc solo cierra lo que está encima. Volver al menú principal es Esc Esc
+    // (dos veces seguidas), y un paso atrás es Fin: ver js/teclado.js.
+    if(document.getElementById('sidebar')?.classList.contains('open'))cerrarMenu();
   }
 });
 
@@ -1160,7 +1209,7 @@ function actualizarBreadcrumb(p){
   if(usuarioActual?.vista === 'movil'){ bc.style.display='none'; return; }
   bc.style.display = '';
   // Paneles "raíz" no muestran breadcrumb (son el inicio de todo).
-  if(p === 'dash' || p === 'vendedor-home'){
+  if(p === 'menu' || p === 'dash' || p === 'vendedor-home'){
     bc.innerHTML = '';
     return;
   }
@@ -1381,6 +1430,8 @@ function go(p,opts = {}) {
   } else {
     _navPanelActual = p;
   }
+  // Teclado estilo Eternum (js/teclado.js): camino recorrido, menú y barra de teclas.
+  if(typeof _tecAlNavegar === 'function') _tecAlNavegar(p);
 }
 
 // ─── MENÚ HAMBURGUESA (mostrar/ocultar sidebar) ───
@@ -1391,51 +1442,26 @@ function focoHamburguesa(){
   if(btn&&btn.style.display!=='none')btn.focus();
 }
 
-// Flechas arriba/abajo entre ítems del sidebar mientras está abierto. Se
-// registra una sola vez (no depende de qué camino de login lo abrió).
+// Flechas arriba/abajo entre los ítems visibles del sidebar mientras está
+// abierto (botones de módulo e ítems de los grupos desplegados, en orden).
+// Se registra una sola vez (no depende de qué camino de login lo abrió).
 let _sidebarKeyNavInit=false;
 function initSidebarKeyNav(){
   if (_sidebarKeyNavInit) return;
   _sidebarKeyNavInit = true;
-  
   const sidebar = document.getElementById('sidebar');
   if (!sidebar) return;
-  
-  // Remover cualquier listener previo (por si acaso)
-  sidebar.removeEventListener('keydown', _sidebarKeydownHandler);
-  
-  // Definir el handler
-  function _sidebarKeydownHandler(e) {
+  sidebar.addEventListener('keydown', e => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
-    e.stopPropagation(); // Evita que otros listeners lo manejen
-    
-    const selector = '.sidebar-dash, .sidebar-group-btn, .sidebar-item';
-    const all = [...sidebar.querySelectorAll(selector)];
-    
-    const visibles = all.filter(el => {
-      const rect = el.getBoundingClientRect();
-      return el.offsetParent !== null && rect.height > 0;
-    });
-    
-    const currentIdx = visibles.indexOf(document.activeElement);
-    if (currentIdx === -1) return;
-    
-    let newIdx;
-    if (e.key === 'ArrowDown') {
-      newIdx = Math.min(currentIdx + 1, visibles.length - 1);
-    } else {
-      newIdx = Math.max(currentIdx - 1, 0);
-    }
-    
-    console.log(`🔄 Moviendo de ${currentIdx} a ${newIdx} (${visibles.length} visibles)`);
-    console.log('📋 Visibles:', visibles.map(el => el.textContent.trim()));
-    
-    if (visibles[newIdx]) visibles[newIdx].focus();
-  };
-  
-  // Agregar el listener
-  sidebar.addEventListener('keydown', _sidebarKeydownHandler);
+    e.stopPropagation();
+    const visibles = [...sidebar.querySelectorAll('.sidebar-dash, .sidebar-group-btn, .sidebar-item')]
+      .filter(el => el.offsetParent !== null && el.getBoundingClientRect().height > 0);
+    const idx = visibles.indexOf(document.activeElement);
+    if (idx === -1) return;
+    const nuevo = e.key === 'ArrowDown' ? Math.min(idx + 1, visibles.length - 1) : Math.max(idx - 1, 0);
+    visibles[nuevo]?.focus();
+  });
 }
 
 function abrirMenu(){
@@ -1499,23 +1525,12 @@ function toggleSidebar(grupo){
   }
 }
 
-// Navegación teclado en sidebar
+// Navegación teclado en sidebar: Enter y Escape. (Las flechas ↑↓ las maneja
+// initSidebarKeyNav, que corta el evento antes de que llegue acá.)
 document.addEventListener('keydown',e=>{
   const active=document.activeElement;
-  // Lista de todos los botones de grupo (módulos) visibles
-  const allGroups=[...document.querySelectorAll('.sidebar-group-btn,.sidebar-dash')].filter(b=>b.offsetParent);
 
   if(active?.classList.contains('sidebar-group-btn')||active?.classList.contains('sidebar-dash')){
-    const idx=allGroups.indexOf(active);
-    if(e.key==='ArrowDown'){
-      e.preventDefault();
-      // Saltar al siguiente módulo
-      if(idx<allGroups.length-1)allGroups[idx+1].focus();
-    }
-    if(e.key==='ArrowUp'){
-      e.preventDefault();
-      if(idx>0)allGroups[idx-1].focus();
-    }
     if(e.key==='Enter'){
       e.preventDefault();
       const grupo=active.closest('.sidebar-group')?.id?.replace('sg-','');
@@ -1537,25 +1552,6 @@ document.addEventListener('keydown',e=>{
   }
 
   if(active?.classList.contains('sidebar-item')){
-    const items=[...active.closest('.sidebar-items').querySelectorAll('.sidebar-item')];
-    const idx=items.indexOf(active);
-    if(e.key==='ArrowDown'){
-      e.preventDefault();
-      if(idx<items.length-1)items[idx+1].focus();
-      else{
-        // Último item — cerrar grupo y ir al siguiente módulo
-        const currentGroup=active.closest('.sidebar-group');
-        const groupBtn=currentGroup?.querySelector('.sidebar-group-btn');
-        const groupIdx=allGroups.indexOf(groupBtn);
-        toggleSidebar(currentGroup.id.replace('sg-',''));
-        if(groupIdx>=0&&groupIdx<allGroups.length-1)allGroups[groupIdx+1].focus();
-      }
-    }
-    if(e.key==='ArrowUp'){
-      e.preventDefault();
-      if(idx>0)items[idx-1].focus();
-      else{const btn=active.closest('.sidebar-group')?.querySelector('.sidebar-group-btn');if(btn)btn.focus();}
-    }
     if(e.key==='Enter'){e.preventDefault();active.click();}
     if(e.key==='Escape'){
       const grupo=active.closest('.sidebar-group')?.id?.replace('sg-','');
@@ -2047,7 +2043,7 @@ function toggleVista() {
     usuarioActual.vista = 'escritorio';
     usuarioActual.rol = usuarioActual.rol_original || 'admin';
     mostrarVistaEscritorio();
-    go('dash');
+    go('menu');
     toast('💻 Cambiado a vista escritorio');
   }
 
