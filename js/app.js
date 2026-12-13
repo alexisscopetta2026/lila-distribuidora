@@ -62,7 +62,7 @@ let _cliPg=1, _proPg=1, _remPg=1, _cobPg=1, _ccPg=1;
 const PP=200;
 
 // ─── VERSIONADO / AUTO-ACTUALIZACIÓN ───
-const APP_VERSION = '20261213-02';
+const APP_VERSION = '20261213-03';
 
 // IMPORTANTE: al hacer deploy, actualizar APP_VERSION aquí, CACHE_VERSION en
 // sw.js, Y el ?v= de cada <script src="js/..."> en index.html (sin eso el
@@ -747,7 +747,8 @@ function pag(elId,total,cur,fn){
 function _getModalMap(){
   return {
     'np':  {selCli: selCli,    selPro: selPro,    qCli:'np-cli-q',  idCli:'np-cli-id',  codCli:'np-cli-cod',  qPro:'np-pro-q',  codPro:'np-cod',  focoCliTras:'np-cod',  focoProTras:'np-cant'},
-    'nc':  {selCli: selCliNC,  selPro: selProNC,  qCli:'nc-cli-q',  idCli:'nc-cli-id',  codCli:'nc-cli-cod',  qPro:'nc-pro-q',  codPro:'nc-cod',  focoCliTras:'nc-cod',  focoProTras:'nc-cant'},
+    // Nota de crédito: después del cliente se elige el modo (desde la factura / sin factura).
+    'nc':  {selCli: selCliNC,  selPro: selProNC,  qCli:'nc-cli-q',  idCli:'nc-cli-id',  codCli:'nc-cli-cod',  qPro:'nc-pro-q',  codPro:'nc-cod',  focoCliTras:(typeof _ncModo!=='undefined'&&_ncModo==='producto')?'nc-modo-prod':'nc-modo-fac',  focoProTras:'nc-cant'},
     'cob': {selCli: selCliCob, selPro: null,       qCli:'cob-cli-q', idCli:'cob-cli-id', codCli:'cob-cli-cod', qPro:null,        codPro:null,      focoCliTras:'cob-ven-nom', focoProTras:null},
     'rr':  {selCli: selCliRR,  selPro: selProRR,  qCli:'rr-cli-q',  idCli:'rr-cli-id',  codCli:'rr-cli-cod',  qPro:'rr-pro-q',  codPro:'rr-cod',  focoCliTras:'rr-cod',  focoProTras:'rr-cant'},
     'nd':  {selCli: selCliND,  selPro: null,       qCli:'nd-cli-q',  idCli:'nd-cli-id',  codCli:'nd-cli-cod',  qPro:null,        codPro:null,      focoCliTras:'nd-importe', focoProTras:null},

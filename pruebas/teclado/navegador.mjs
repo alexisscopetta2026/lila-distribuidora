@@ -68,7 +68,7 @@ export async function abrir() {
     if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text);
     return r.result?.result?.value;
   };
-  const TECLAS = { Escape: 27, End: 35, Enter: 13, F8: 119, F10: 121, ArrowRight: 39, ArrowLeft: 37, ArrowDown: 40, ArrowUp: 38, Tab: 9 };
+  const TECLAS = { Escape: 27, End: 35, Enter: 13, F8: 119, F10: 121, ArrowRight: 39, ArrowLeft: 37, ArrowDown: 40, ArrowUp: 38, Tab: 9, PageDown: 34, PageUp: 33, Home: 36, F2: 113 };
   const tecla = async key => {
     const p = TECLAS[key] ? { key, code: key, windowsVirtualKeyCode: TECLAS[key] }
       : { key, code: /^[0-9]$/.test(key) ? 'Digit' + key : 'Key' + key.toUpperCase(), text: key, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) };
@@ -81,6 +81,11 @@ export async function abrir() {
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: r[0], y: r[1], button: 'left', clickCount: 1 });
     return true;
   };
+  // Ruedita del mouse en el punto (x, y): dy positivo baja.
+  const rueda = async (x, y, dy) => {
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: dy });
+  };
   const ir = async () => { await send('Page.navigate', { url }); await sleep(2500); };
   const cerrarTodo = async () => {
     try { ws.close(); } catch {}
@@ -88,7 +93,7 @@ export async function abrir() {
     await sleep(500);
     try { rmSync(perfil, { recursive: true, force: true }); } catch {}
   };
-  return { evaluar, tecla, clic, ir, errores, cerrarTodo };
+  return { evaluar, tecla, clic, rueda, ir, errores, cerrarTodo };
 }
 
 // Deja la app como si hubiera entrado un administrador en la compu (sin login

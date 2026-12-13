@@ -164,6 +164,55 @@ function _tecAlNavegar(p){
   _keybarActualizar();
 }
 
+// ─── LISTAS DE CLIENTES / PRODUCTOS POR NOMBRE ──────────────────────────
+// Al escribir un nombre aparece la lista: ↓ ↑ marcan, Enter elige (si no
+// hay ninguna marcada, la primera), Esc la cierra sin cerrar la ventana.
+// Al elegir, el cursor va al mismo campo que si se hubiera elegido por
+// código (focoCliTras / focoProTras de _getModalMap en app.js).
+// Va antes que el manejo de Esc para que Esc cierre primero la lista.
+function _tecDropDe(el){
+  if (!el || el.tagName !== 'INPUT') return null;
+  if (/navDrop|_rrCodKeydown/.test(el.getAttribute('onkeydown') || '')) return null;   // tienen su propio manejo
+  const d = el.closest('.drop-wrap')?.querySelector('.drop');
+  if (!d || getComputedStyle(d).display === 'none') return null;
+  const items = [...d.children].filter(x => x.hasAttribute('onmousedown'));
+  return items.length ? {d, items} : null;
+}
+function _tecDropElegir(el, item){
+  item.dispatchEvent(new MouseEvent('mousedown', {bubbles:true, cancelable:true}));
+  let destino = null;
+  try {
+    for (const m of Object.values(_getModalMap())) {
+      if (el.id && el.id === m.qCli) destino = m.focoCliTras;
+      if (el.id && el.id === m.qPro) destino = m.focoProTras;
+    }
+  } catch (x) {}
+  setTimeout(() => {
+    if (document.activeElement !== el && document.activeElement !== document.body) return;   // la selección ya movió el cursor
+    const sig = destino && document.getElementById(destino);
+    if (sig && sig.getClientRects().length) { sig.focus(); try { sig.select(); } catch (x) {} }
+    else _navNext(el);
+  }, 160);
+}
+document.addEventListener('keydown', e => {
+  if (!['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key) || e.ctrlKey || e.altKey || e.metaKey || !_tecEsCompu()) return;
+  const el = e.target, dd = _tecDropDe(el);
+  if (!dd) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const {d, items} = dd;
+  let i = items.findIndex(x => x.classList.contains('tec-on'));
+  if (e.key === 'Escape') { d.style.display = 'none'; return; }
+  if (e.key === 'Enter') { _tecDropElegir(el, items[i >= 0 ? i : 0]); return; }
+  i = e.key === 'ArrowDown' ? Math.min(i + 1, items.length - 1) : Math.max(i - 1, 0);
+  items.forEach((x, n) => x.classList.toggle('tec-on', n === i));
+  items[i].scrollIntoView({block:'nearest'});
+}, true);
+// Cuando la lista aparece dentro de una ventana con scroll propio, que se vea.
+document.addEventListener('input', e => {
+  if (!e.target.closest?.('.mdl-scroll')) return;
+  setTimeout(() => { const dd = _tecDropDe(e.target); if (dd) dd.d.scrollIntoView({block:'nearest'}); }, 0);
+});
+
 // ─── ESC y ESC ESC ──────────────────────────────────────────────────────
 let _tecUltimoEsc = 0;
 let _tecEscPendiente = null;   // cartel abierto por el primer Esc: {hasta, aMenu}
@@ -226,6 +275,9 @@ document.addEventListener('keydown', e => {
   const el = e.target;
   if (_tecEsCampo(el) && el.tagName !== 'SELECT' && !_tecCursorAlFinal(el)) return; // Fin de siempre: cursor al final
   e.preventDefault(); e.stopImmediatePropagation();
+  // Un paso atrás propio de ese lugar (ej. en Nota de crédito: de los
+  // productos del remito a la lista de remitos).
+  if (typeof el._tecFin === 'function' && !_tecHayListaAbierta() && !document.getElementById('detalle-popup')) { el._tecFin(); return; }
   _tecAtras();
 }, true);
 

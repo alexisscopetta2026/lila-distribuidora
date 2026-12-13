@@ -13,7 +13,7 @@ const FORMS = {
                        campos: ['cob-cli-cod', 'cob-cli-q', 'cob-efectivo', 'cob-obs2'] },
   'Nuevo pedido':    { ventana: true, prep: `go('pedidos'); abrirPedido(); _items.push({id:99902,nom:'PRODUCTO DE PRUEBA',un:'kg',cant:1,precio:100,dto:0});`,
                        campos: ['np-cli-cod', 'np-cli-q', 'np-cod', 'np-cant', 'np-precio', 'np-obs'] },
-  'Nota de crédito': { ventana: true, prep: `go('nc'); abrirNC(); _ncItems.push({id:99902,nom:'PRODUCTO DE PRUEBA',un:'kg',cant:1,precio:100,iva:21});`,
+  'Nota de crédito': { ventana: true, prep: `go('nc'); abrirNC(); ncSetModo('producto'); _ncItems.push({id:99902,nom:'PRODUCTO DE PRUEBA',un:'kg',cant:1,precio:100,iva:21,remito_origen_id:null}); renderItemsNC();`,
                        campos: ['nc-cli-cod', 'nc-cli-q', 'nc-cod', 'nc-cant', 'nc-precio', 'nc-obs-m'] },
 };
 // Con datos cargados: qué tiene que pasar con cada tecla.

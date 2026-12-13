@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -1126,6 +1126,35 @@ body.con-keybar #keybar{display:flex}
 body.con-keybar .app-layout{height:calc(100vh - 68px)!important;max-height:calc(100vh - 68px)!important}
 body.con-keybar .sidebar{bottom:26px}
 body.con-keybar .mbg{bottom:26px}
+
+/* Ventanas de carga con scroll propio (Nota de crédito, Nuevo pedido):
+   el encabezado queda fijo y el cuerpo se desplaza con la ruedita, con
+   AvPág/RePág y solo al pasar de campo con Enter o Tab. */
+.mbg.on>.mdl.mdl-scroll{display:flex;flex-direction:column;max-height:100%;margin:0 auto}
+.mdl.mdl-scroll>.mh{flex-shrink:0}
+.mdl.mdl-scroll>.mb{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.mdl-scroll .mb input,.mdl-scroll .mb select,.mdl-scroll .mb button,.mdl-scroll .mb textarea,.mdl-scroll .mb .klista{scroll-margin:24px 0 90px}
+
+/* Listas desplegables de clientes/productos: opción marcada con ↑ ↓ */
+.drop>div.tec-on{background:var(--PL)!important;box-shadow:inset 3px 0 0 var(--P)}
+
+/* Listas elegibles con teclado (Nota de crédito: remitos, productos) */
+.klista{border:1px solid var(--brd);border-radius:8px;max-height:250px;overflow-y:auto;outline:none;background:var(--bg)}
+.klista:focus{box-shadow:0 0 0 2px var(--P)}
+.kl-op{display:flex;gap:10px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--bg2);cursor:pointer;font-size:13px}
+.kl-op:last-child{border-bottom:none}
+.kl-op:hover{background:var(--bg2)}
+.kl-op.on{background:var(--PL)}
+.klista:focus .kl-op.on{background:var(--P);color:#fff}
+.klista:focus .kl-op.on *{color:#fff!important}
+.kl-op.dis{opacity:.45;cursor:default}
+.kl-vacio{padding:12px;color:var(--txt2);font-size:13px}
+.nc-tit{font-size:12px;font-weight:600;color:var(--txt2);text-transform:uppercase}
+.nc-ayuda{font-size:11px;color:var(--txt2);margin:2px 0 6px}
+.nc-rem-cab{display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:var(--PL);border-radius:8px;padding:8px 12px;font-size:13px}
+.nc-rp-carga{gap:12px;align-items:flex-end;margin-top:8px;background:var(--bg2);border:1.5px solid var(--P);border-radius:8px;padding:10px 12px}
+.nc-aviso{font-size:12px;padding:7px 10px;border-radius:8px;margin-bottom:8px;background:var(--PL);color:var(--PD)}
+.nc-aviso.warn{background:#fff8e6;border:1.5px solid #e6c300;color:#7a5a00}
 
 </style>
 </head>
@@ -2261,7 +2290,7 @@ body.con-keybar .mbg{bottom:26px}
         <label style="font-size:10px">CÓD. <span style="color:var(--txt2)">[F2]</span></label>
         <input id="cob-cli-cod" placeholder="40" autocomplete="off"
           style="font-size:18px;font-weight:700;padding:7px 8px;border:2px solid var(--brd);border-radius:8px;width:100%"
-          onkeydown="if(event.key==='F2'){event.preventDefault();abrirBuscadorCli('cob');}else if(event.key==='Enter'){event.preventDefault();buscarCodCli('cob');}else if(event.key==='Tab'){event.preventDefault();if(this.value.trim())buscarCodCli('cob');else document.getElementById('cob-cli-q').focus();}">
+          onkeydown="if(event.key==='F2'){event.preventDefault();abrirBuscadorCli('cob');}else if(event.key==='Enter'){event.preventDefault();if(this.value.trim())buscarCodCli('cob');else document.getElementById('cob-cli-q').focus();}else if(event.key==='Tab'&&!event.shiftKey){event.preventDefault();if(this.value.trim())buscarCodCli('cob');else document.getElementById('cob-cli-q').focus();}">
       </div>
       <div class="fg drop-wrap" style="flex:2;min-width:140px">
         <label style="font-size:10px">O NOMBRE</label>
@@ -2349,7 +2378,7 @@ body.con-keybar .mbg{bottom:26px}
             <span style="width:52px;font-size:12px;font-weight:600">📋 Ch.</span>
             <input id="cob-cheque3" type="number" value="0" min="0" oninput="calcTotalCobro();toggleChDetalle()" placeholder="0"
               style="flex:1;padding:7px 8px;border:1.5px solid #000;border-radius:6px;font-size:15px;font-weight:700;text-align:right"
-              onkeydown="if(event.key==='Tab'||event.key==='Enter'){event.preventDefault();focusImprimerInput();}">
+              onkeydown="if(event.key==='Tab'||event.key==='Enter'){event.preventDefault();if(document.getElementById('cob-ch-detalle').style.display!=='none')document.getElementById('cob-banco').focus();else focusImprimerInput();}">
           </div>
           <div id="cob-ch-detalle" style="display:none;margin:8px 0 8px 0">
             <div style="background:var(--WL);border:1px solid var(--W);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:7px">
@@ -4770,16 +4799,16 @@ body.con-keybar .mbg{bottom:26px}
 
 <!-- MODAL PEDIDO -->
 <div class="mbg" id="m-pedido">
-<div class="mdl" style="width:700px;max-width:98vw">
+<div class="mdl mdl-scroll" style="width:700px;max-width:98vw">
   <div class="mh"><h3>Nuevo pedido</h3><button class="btn sm" onclick="cerrar('m-pedido')">✕</button></div>
   <div class="mb">
     <div class="fr x2" style="margin-bottom:10px">
       <div class="fg drop-wrap">
-        <label>Cliente &nbsp;<span style="font-size:10px;color:var(--txt2)">[código o nombre]</span></label>
+        <label>Cliente &nbsp;<span style="font-size:10px;color:var(--txt2)">[código o nombre · F2 buscador]</span></label>
         <div style="display:flex;gap:4px">
           <input id="np-cli-cod" placeholder="Cód." style="width:70px;font-size:15px;font-weight:600"
-            onkeydown="if(event.key==='Enter'||event.key==='Tab'){event.preventDefault();buscarCliPorCodigo('np');}" autocomplete="off">
-          <input id="np-cli-q" placeholder="Buscar cliente..." oninput="dropCli()" autocomplete="off" style="flex:1">
+            onkeydown="_npKey(event,'cli-cod')" autocomplete="off">
+          <input id="np-cli-q" placeholder="Buscar cliente..." oninput="dropCli()" onkeydown="_npKey(event,'cli-q')" autocomplete="off" style="flex:1">
         </div>
         <input type="hidden" id="np-cli-id">
         <div class="drop" id="np-cli-drop"></div>
@@ -4789,16 +4818,16 @@ body.con-keybar .mbg{bottom:26px}
     <div id="np-cli-info" style="display:none;background:var(--PL);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px"></div>
     <div class="fr x3" style="margin-bottom:8px">
       <div class="fg drop-wrap">
-        <label>Producto &nbsp;<span style="font-size:10px;color:var(--txt2)">[código o nombre]</span></label>
+        <label>Producto &nbsp;<span style="font-size:10px;color:var(--txt2)">[código o nombre · F2 · nombre vacío + Enter: terminar]</span></label>
         <div style="display:flex;gap:4px">
           <input id="np-cod" placeholder="Cód." style="width:70px;font-size:15px;font-weight:600"
-            onkeydown="if(event.key==='Enter'||event.key==='Tab'){event.preventDefault();buscarPorCodigo();}" autocomplete="off">
-          <input id="np-pro-q" placeholder="Buscar producto..." oninput="dropPro()" autocomplete="off" style="flex:1">
+            onkeydown="_npKey(event,'cod')" autocomplete="off">
+          <input id="np-pro-q" placeholder="Buscar producto..." oninput="dropPro()" onkeydown="_npKey(event,'pro-q')" autocomplete="off" style="flex:1">
         </div>
         <div class="drop" id="np-pro-drop"></div>
       </div>
-      <div class="fg"><label>Cantidad</label><input type="number" id="np-cant" value="1" min="0.01" step="0.01" style="width:100%"></div>
-      <div class="fg"><label>Precio</label><input type="number" id="np-precio" value="0" step="0.01" style="width:100%"></div>
+      <div class="fg"><label>Cantidad</label><input type="number" id="np-cant" value="1" min="0.01" step="0.01" style="width:100%" onkeydown="_npKey(event,'cant')"></div>
+      <div class="fg"><label>Precio</label><input type="number" id="np-precio" value="0" step="0.01" style="width:100%" onkeydown="_npKey(event,'precio')"></div>
     </div>
 
     <!-- FILA ÚNICA: Descuento, Limpiar (abajo), Observaciones (todo en la misma grilla) -->
@@ -4806,9 +4835,10 @@ body.con-keybar .mbg{bottom:26px}
       <!-- Columna 1: Descuento + Limpiar (abajo) -->
       <div style="display:flex; flex-direction:column; gap:4px;">
         <div class="fg">
-          <label>Descuento %</label>
-          <input type="number" id="np-dto" value="0" min="0" max="100" step="0.1" style="width:100%" oninput="calcItem()">
+          <label>Descuento % <span style="font-size:10px;color:var(--txt2)">[Enter agrega]</span></label>
+          <input type="number" id="np-dto" value="0" min="0" max="100" step="0.1" style="width:100%" oninput="calcItem()" onkeydown="_npKey(event,'dto')">
         </div>
+        <button class="btn P" onclick="_npAgregarYSeguir()" style="width:100%;padding:6px 13px;font-size:13px;margin-top:3px">+ Agregar producto</button>
         <button class="btn" onclick="limpiarPedidoModal()" style="width:100%; background:var(--bg2); border:1px solid var(--brd); color:var(--txt); padding:6px 13px; border-radius:8px; cursor:pointer; font-family:inherit; font-size:13px; margin-top:3px;">
           🧹 Limpiar
         </button>
@@ -4895,20 +4925,14 @@ body.con-keybar .mbg{bottom:26px}
 </div>
 </div>
 
-<!-- MODAL NOTA DE CRÉDITO -->
+<!-- MODAL NOTA DE CRÉDITO — devoluciones (lógica en js/ventas.js, sección NOTA DE CRÉDITO) -->
 <div class="mbg" id="m-nc">
-<div class="mdl" style="width:900px;max-width:98vw">
+<div class="mdl mdl-scroll" style="width:900px;max-width:98vw">
   <div class="mh">
     <h3>📋 Nueva nota de crédito</h3>
     <button class="btn sm" onclick="cerrar('m-nc')">✕</button>
   </div>
   <div class="mb">
-
-  <!-- Modo: por factura completa o por producto -->
-  <div style="display:flex;gap:8px;margin-bottom:14px;background:var(--bg2);padding:8px;border-radius:8px">
-    <button id="nc-modo-fac" class="btn P sm" onclick="ncSetModo('factura')" style="flex:1">📄 Por factura completa</button>
-    <button id="nc-modo-prod" class="btn sm" onclick="ncSetModo('producto')" style="flex:1">📦 Por producto</button>
-  </div>
 
   <div class="fr x2">
     <div class="fg">
@@ -4926,85 +4950,118 @@ body.con-keybar .mbg{bottom:26px}
     </div>
   </div>
 
-  <!-- Cliente -->
+  <!-- 1) Cliente -->
   <div class="fg drop-wrap" style="margin-bottom:10px">
-    <label>Cliente &nbsp;<span style="font-size:10px;color:var(--txt2)">[código o nombre]</span></label>
+    <label>Cliente &nbsp;<span style="font-size:10px;color:var(--txt2)">[código o nombre + Enter · F2 buscador]</span></label>
     <div style="display:flex;gap:4px">
       <input id="nc-cli-cod" placeholder="Cód." style="width:70px;font-size:15px;font-weight:600"
-        onkeydown="if(event.key==='Enter'||event.key==='Tab'){event.preventDefault();buscarCodCli('nc');}" autocomplete="off">
-      <input id="nc-cli-q" placeholder="Buscar cliente por nombre..." oninput="dropCliNC()" autocomplete="off" style="flex:1">
+        onkeydown="_ncCliCodKey(event)" title="Enter = buscar por código (vacío: pasa al nombre) · F2 = buscador" autocomplete="off">
+      <input id="nc-cli-q" placeholder="Buscar cliente por nombre..." oninput="dropCliNC()" onkeydown="_ncCliQKey(event)" autocomplete="off" style="flex:1">
     </div>
     <input type="hidden" id="nc-cli-id">
     <div class="drop" id="nc-cli-drop"></div>
   </div>
 
-  <!-- MODO FACTURA: mostrar facturas del cliente -->
-  <div id="nc-sec-factura" style="display:none">
-    <div style="font-size:12px;font-weight:600;color:var(--txt2);text-transform:uppercase;margin-bottom:6px">Seleccioná la factura a anular</div>
-    <div id="nc-facturas-section" style="display:none">
-      <div id="nc-facturas-lista"></div>
+  <!-- 2) Modo (← → cambia, Enter elige, F / S directo) -->
+  <div style="display:flex;gap:8px;margin-bottom:12px;background:var(--bg2);padding:8px;border-radius:8px">
+    <button id="nc-modo-fac" class="btn P sm" onclick="_ncElegirModo('factura').then(ok=>{if(ok)_ncFocoTrasModo();})" onkeydown="_ncModoKey(event)" title="F" style="flex:1">📄 Desde la factura <span style="opacity:.65;font-size:11px">[F]</span></button>
+    <button id="nc-modo-prod" class="btn sm" onclick="_ncElegirModo('producto').then(ok=>{if(ok)_ncFocoTrasModo();})" onkeydown="_ncModoKey(event)" title="S" style="flex:1">📦 Sin factura <span style="opacity:.65;font-size:11px">[S]</span></button>
+  </div>
+
+  <!-- CAMINO 1: DESDE LA FACTURA -->
+  <div id="nc-sec-factura">
+    <div id="nc-paso-remito">
+      <div style="display:flex;gap:12px;align-items:flex-end;margin-bottom:6px">
+        <div style="flex:1">
+          <div class="nc-tit">Remitos del cliente</div>
+          <div class="nc-ayuda">↑ ↓ elegir · Enter abrir · escribí un número para buscar por rendición / carga · Tab seguir</div>
+          <div id="nc-rem-filtro" class="nc-ayuda" style="color:var(--A)"></div>
+        </div>
+        <div class="fg" style="width:170px;margin:0">
+          <label style="font-size:10px">RENDICIÓN / CARGA Nº</label>
+          <input id="nc-num-rep" inputmode="numeric" placeholder="Ej: 30" autocomplete="off" onkeydown="_ncNumRepKey(event)" title="Enter = traer el remito de ese reparto · vacío: todos">
+        </div>
+      </div>
+      <div id="nc-rem-lista" class="klista" tabindex="0"></div>
     </div>
-    <div id="nc-facturas-empty" style="display:none;color:var(--txt2);font-size:13px;padding:10px">
-      No hay facturas pendientes para este cliente.
+    <div id="nc-paso-prods" style="display:none">
+      <div id="nc-rem-cab" class="nc-rem-cab"></div>
+      <div id="nc-paso-prods-dev">
+        <div class="nc-tit" style="margin-top:8px">Productos del remito</div>
+        <div class="nc-ayuda">↑ ↓ elegir · Enter cargar · T = todo lo que queda · Fin = otro remito · Tab seguir</div>
+        <div id="nc-rp-lista" class="klista" tabindex="0"></div>
+        <div id="nc-rp-carga" class="nc-rp-carga" style="display:none">
+          <div style="flex:1;min-width:0">
+            <div id="nc-rp-nom" style="font-weight:700"></div>
+            <div id="nc-rp-info" style="font-size:12px;color:var(--txt2);margin-top:2px"></div>
+          </div>
+          <div class="fg" style="width:130px;margin:0">
+            <label style="font-size:10px">CANTIDAD [Enter]</label>
+            <input type="number" id="nc-rp-cant" min="0" step="0.01" onkeydown="_ncRpCantKey(event)" style="font-size:16px;font-weight:700;text-align:right">
+          </div>
+          <button class="btn P" onclick="_ncAgregarDeRemito()">+ Agregar</button>
+        </div>
+      </div>
     </div>
   </div>
 
-  <!-- MODO PRODUCTO: cargar items manualmente -->
-  <div id="nc-sec-producto">
+  <!-- CAMINO 2: SIN FACTURA (producto a mano) -->
+  <div id="nc-sec-producto" style="display:none">
     <div class="nc-grid-items">
     <div class="fg drop-wrap" style="margin-bottom:6px">
-      <label>Producto &nbsp;<span style="font-size:10px;color:var(--txt2)">[código o nombre]</span></label>
+      <label>Producto &nbsp;<span style="font-size:10px;color:var(--txt2)">[código o nombre · F2 buscador · nombre vacío + Enter: terminar]</span></label>
       <div style="display:flex;gap:4px">
         <input id="nc-cod" placeholder="Cód." style="width:70px;font-size:15px;font-weight:600"
-          onkeydown="if(event.key==='Enter'||event.key==='Tab'){event.preventDefault();buscarPorCodigoNC();}" autocomplete="off">
-        <input id="nc-pro-q" placeholder="Buscar producto..." oninput="dropProNC()" autocomplete="off" style="flex:1">
+          onkeydown="_ncCodKey(event)" title="Enter = buscar por código (vacío: pasa al nombre) · F2 = buscador" autocomplete="off">
+        <input id="nc-pro-q" placeholder="Buscar producto..." oninput="dropProNC()" onkeydown="_ncProQKey(event)" autocomplete="off" style="flex:1">
       </div>
       <div class="drop" id="nc-pro-drop"></div>
     </div>
 
-    <!-- Historial de precios -->
+    <div id="nc-precio-aviso" class="nc-aviso" style="display:none"></div>
+    <!-- Últimos precios cobrados a este cliente -->
     <div id="nc-historial-precio" style="display:none;background:var(--bg2);border-radius:8px;padding:10px;margin-bottom:8px"></div>
 
     <div class="fr x3" style="margin-bottom:8px">
       <div class="fg">
         <label>Cantidad</label>
-        <input type="number" id="nc-cant" value="1" min="0.01" step="0.01" style="width:100%">
+        <input type="number" id="nc-cant" value="1" min="0.01" step="0.01" style="width:100%" onkeydown="_ncCantKey(event)">
       </div>
       <div class="fg">
-        <label>Precio unit.</label>
-        <input type="number" id="nc-precio" value="0" min="0" step="0.01" style="width:100%" oninput="calcNCItem()">
+        <label>Precio unit. <span style="font-size:10px;color:var(--txt2)">[Enter agrega · Inicio = último cobrado]</span></label>
+        <input type="number" id="nc-precio" value="0" min="0" step="0.01" style="width:100%" onkeydown="_ncPrecioKey(event)">
       </div>
       <div class="fg" style="justify-content:flex-end">
         <label>&nbsp;</label>
-        <button class="btn P" onclick="agregarItemNC()" style="width:100%">+ Agregar</button>
+        <button class="btn P" onclick="_ncAgregarYSeguir()" style="width:100%">+ Agregar</button>
       </div>
     </div>
-
-    <div id="nc-items-lista"></div>
-    <div id="nc-totbar" style="display:none;justify-content:space-between;align-items:center;background:var(--PL);border-radius:8px;padding:10px 14px;margin-top:8px">
-      <span style="font-weight:600;color:var(--PD)">Total NC</span>
-      <span id="nc-total-show" style="font-size:20px;font-weight:700;color:var(--PD)">$0</span>
-    </div>
     </div><!-- /nc-grid-items -->
+
+    <!-- Imputar contra un remito pendiente (opcional) -->
+    <div id="nc-imputacion-wrap" style="margin-top:10px;display:none">
+      <div class="nc-tit">Imputar contra un remito (opcional)</div>
+      <div class="nc-ayuda">↑ ↓ elegir · Enter confirmar</div>
+      <div id="nc-imp-lista" class="klista" tabindex="0" style="max-height:170px"></div>
+    </div>
   </div>
 
-  <!-- Imputar contra factura (modo producto) -->
-  <div id="nc-imputacion-wrap" style="margin-top:10px;display:none">
-    <div style="font-size:12px;font-weight:600;color:var(--txt2);text-transform:uppercase;margin-bottom:4px">Imputar contra factura (opcional)</div>
-    <div id="nc-imputacion-section" style="display:none">
-      <div id="nc-imputacion-lista"></div>
-    </div>
+  <!-- Renglones de la nota de crédito -->
+  <div id="nc-items-lista" style="margin-top:10px"></div>
+  <div id="nc-totbar" style="display:none;justify-content:space-between;align-items:center;background:var(--PL);border-radius:8px;padding:10px 14px;margin-top:8px">
+    <span style="font-weight:600;color:var(--PD)">Total NC</span>
+    <span id="nc-total-show" style="font-size:20px;font-weight:700;color:var(--PD)">$0</span>
+  </div>
+
+  <!-- Importe manual (descuento, anulación, error de precio) -->
+  <div class="fg" id="nc-importe-wrap" style="display:none;margin-top:8px">
+    <label>Importe de la nota de crédito</label>
+    <input type="number" id="nc-importe" value="0" min="0" step="0.01" style="width:100%;font-size:18px;font-weight:600">
   </div>
 
   <div class="fg" style="margin-top:10px">
-    <label>Observaciones</label>
+    <label>Observaciones <span style="font-size:10px;color:var(--txt2)">[Enter o F10 = grabar]</span></label>
     <input id="nc-obs-m" placeholder="Opcional" style="width:100%">
-  </div>
-
-  <!-- Importe manual (para descuentos) -->
-  <div class="fg" id="nc-importe-wrap" style="display:none;margin-top:8px">
-    <label>Importe del descuento</label>
-    <input type="number" id="nc-importe" value="0" min="0" step="0.01" style="width:100%;font-size:18px;font-weight:600">
   </div>
 
   <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">
@@ -5629,21 +5686,21 @@ body.con-keybar .mbg{bottom:26px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="js/app.js?v=20261213-02"></script>
-<script src="js/maestros.js?v=20261213-02"></script>
-<script src="js/ventas.js?v=20261213-02"></script>
-<script src="js/tesoreria.js?v=20261213-02"></script>
-<script src="js/contabilidad.js?v=20261213-02"></script>
-<script src="js/informes.js?v=20261213-02"></script>
-<script src="js/inf_productos.js?v=20261213-02"></script>
-<script src="js/logistica.js?v=20261213-02"></script>
-<script src="js/movil_header_observer.js?v=20261213-02"></script>
-<script src="js/instalar_app.js?v=20261213-02"></script>
-<script src="js/informe_fondos.js?v=20261213-02"></script>
-<script src="js/foxpro.js?v=20261213-02"></script>
+<script src="js/app.js?v=20261213-03"></script>
+<script src="js/maestros.js?v=20261213-03"></script>
+<script src="js/ventas.js?v=20261213-03"></script>
+<script src="js/tesoreria.js?v=20261213-03"></script>
+<script src="js/contabilidad.js?v=20261213-03"></script>
+<script src="js/informes.js?v=20261213-03"></script>
+<script src="js/inf_productos.js?v=20261213-03"></script>
+<script src="js/logistica.js?v=20261213-03"></script>
+<script src="js/movil_header_observer.js?v=20261213-03"></script>
+<script src="js/instalar_app.js?v=20261213-03"></script>
+<script src="js/informe_fondos.js?v=20261213-03"></script>
+<script src="js/foxpro.js?v=20261213-03"></script>
 <!-- Barra de teclas de la compu (la llena js/teclado.js) -->
 <div id="keybar" aria-hidden="true"></div>
-<script src="js/teclado.js?v=20261213-02"></script>
+<script src="js/teclado.js?v=20261213-03"></script>
 
 <!-- ── Bottom sheet: edición de pedido móvil ── -->
 <div id="epm-backdrop"

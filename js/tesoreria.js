@@ -355,6 +355,8 @@ function selCliCob(id){
              <button id="todo-rem-${r.id}" class="btn P" onclick="imputarTotal(${r.id},${r.saldo_pendiente||r.total})"
                style="padding:5px 8px;font-size:11px;white-space:nowrap"
                onkeydown="cobTodoKeydown(event,${r.id})">✓</button>
+             <button class="btn sm" tabindex="-1" onclick="abrirNC({clienteId:${r.cliente_id},remitoId:${r.id}})"
+               title="Devolución de este remito (tecla D en el importe)" style="padding:5px 7px;font-size:11px">↩</button>
            </div>
          </td>
        </tr>`).join('');
@@ -387,6 +389,12 @@ function selCliCob(id){
 function cobImpKeydown(e,remId,max){
   if(e.key==='Home'){e.preventDefault();verRemitoEnCobro(remId);return;}
   if(e.key==='F'){e.preventDefault();imputarTotal(remId,max);return;}
+  if(e.key==='d'||e.key==='D'){   // devolución de este remito
+    e.preventDefault();
+    const r=_remitos.find(x=>x.id===remId);
+    if(r)abrirNC({clienteId:r.cliente_id,remitoId:remId});
+    return;
+  }
   if(e.key==='ArrowRight'||e.key==='Tab'){e.preventDefault();document.getElementById('todo-rem-'+remId)?.focus();return;}
   if(e.key==='Enter'){
     e.preventDefault();
@@ -732,7 +740,7 @@ function renderCobros(){
       <td>${esc(r.vendedor||'—')}</td>
       <td>${transfBadge} ${transfAcciones}</td>
       <td>${rendBadge} ${rendAcciones}</td>
-      <td><button class="btn sm" onclick="imprimirRecibo(${r.id})">🖨️</button></td>
+      <td style="white-space:nowrap"><button class="btn sm" onclick="imprimirRecibo(${r.id})">🖨️</button>${r.cliente_id?` <button class="btn sm" onclick="abrirNC({clienteId:${r.cliente_id}})" title="Cargar una devolución (nota de crédito) de este cliente">↩</button>`:''}</td>
     </tr>`;
   }).join(''):'<tr><td colspan="9"><div class="empty">Sin cobros</div></td></tr>';
   pag('cob-pg',tot,_cobPg,p=>{_cobPg=p;renderCobros();});
@@ -968,7 +976,7 @@ function renderGrillaRendicion(){
       || hr.numero_rendicion 
       || null;
     const hora=_horaCobro(cobPrincipal);
-    return {hr,cli,zona,importeRemito,cobs,cobPrincipal,importeCobrado,formas,estado,numRend,hora};
+    return {hr,cli,zona,rems,importeRemito,cobs,cobPrincipal,importeCobrado,formas,estado,numRend,hora};
   });
 
   // Filtros dinámicos de columna (zona/forma) según lo que hay en esta hoja
@@ -1000,7 +1008,9 @@ function renderGrillaRendicion(){
       f.estado==='validado'?'<span class="b bP">✅ Aprobado</span>':
       f.estado==='rechazado'?'<span class="b bD">❌ Rechazado</span>':'<span class="b bW">⏳ Pendiente</span>';
     const puedeAccion=esAdmin&&f.cobPrincipal&&f.estado==='pendiente';
-    const acciones=puedeAccion?`<button class="btn sm" style="background:var(--G);color:#fff;font-size:10px" onclick="validarCobro(${f.cobPrincipal.id})">✅</button><button class="btn sm D" style="font-size:10px" onclick="rechazarCobro(${f.cobPrincipal.id})">❌</button>`:'';
+    // Devolución: abre la nota de crédito con el remito de ese cliente en este reparto ya elegido.
+    const btnDev=f.rems.length?`<button class="btn sm" style="font-size:10px" onclick="abrirNCDesdeRendicion(${f.hr.cliente_id},'${fecha}')" title="Devolución (nota de crédito) del remito de este reparto">↩ Devolución</button>`:'';
+    const acciones=(puedeAccion?`<button class="btn sm" style="background:var(--G);color:#fff;font-size:10px" onclick="validarCobro(${f.cobPrincipal.id})">✅</button><button class="btn sm D" style="font-size:10px" onclick="rechazarCobro(${f.cobPrincipal.id})">❌</button>`:'')+btnDev;
     const chk=puedeAccion?`<input type="checkbox" class="rend-chk" data-cobid="${f.cobPrincipal.id}">`:'';
     const tilde = f.cobs.length ? '<span style="color:var(--P);font-weight:700">✅ Sí</span>' : '<span style="color:var(--txt2)">—</span>';
     // Saldo inicial y final: simula el efecto de este cobro sobre el saldo

@@ -261,6 +261,56 @@ function selPro(id){
   document.getElementById('np-dto').value=dto;
 }
 
+// Teclado del pedido (compu), como en FoxPro:
+//   Cliente: código + Enter (vacío: pasa al nombre) · nombre + Enter elige de la lista.
+//   Producto: código + Enter (vacío: pasa al nombre) · nombre vacío + Enter: terminar (→ observaciones).
+//   Cantidad → Precio → Descuento → Enter agrega el producto y vuelve al código.
+//   Ctrl+Enter agrega desde cantidad, precio o descuento. F2: buscadores.
+function _npKey(e,campo){
+  const ir=id=>{const el=document.getElementById(id);if(el){el.focus();try{el.select();}catch(x){}}};
+  if(e.key==='F2'){
+    if(campo.startsWith('cli')){e.preventDefault();abrirBuscadorCli('np');}
+    else if(campo==='cod'||campo==='pro-q'){e.preventDefault();abrirBuscadorPro('np');}
+    return;
+  }
+  const tab=e.key==='Tab'&&!e.shiftKey;
+  if(e.key!=='Enter'&&!tab)return;
+  if(campo==='cli-cod'){
+    e.preventDefault();
+    if(e.target.value.trim())buscarCliPorCodigo('np');else ir('np-cli-q');
+    return;
+  }
+  if(campo==='cod'){
+    e.preventDefault();
+    if(e.target.value.trim())buscarPorCodigo();else ir('np-pro-q');
+    return;
+  }
+  if(!(e.key==='Enter'))return;          // Tab sigue normal en el resto
+  e.preventDefault();e.stopPropagation();
+  if(campo==='cli-q'){if(document.getElementById('np-cli-id').value)ir('np-cod');return;}
+  if(campo==='pro-q'){
+    if(!e.target.value.trim()){ir('np-obs');return;}   // terminó de cargar productos
+    if(_proTemp)ir('np-cant');
+    return;
+  }
+  if(e.ctrlKey){_npAgregarYSeguir();return;}
+  if(campo==='cant'){ir('np-precio');return;}
+  if(campo==='precio'){ir('np-dto');return;}
+  if(campo==='dto'){
+    if(_proTemp||(document.getElementById('np-pro-q').value||'').trim())_npAgregarYSeguir();
+    else ir('np-obs');
+  }
+}
+function _npAgregarYSeguir(){
+  if(!_proTemp&&!(document.getElementById('np-pro-q').value||'').trim()){
+    toast('Elegí un producto (código o nombre) antes de agregarlo','warn');
+    const c=document.getElementById('np-cod');if(c)c.focus();
+    return;
+  }
+  agregarItem();
+  const c=document.getElementById('np-cod');if(c)c.focus();
+}
+
 function agregarItem(){
   if(!_proTemp){const q=(document.getElementById('np-pro-q').value||'').toLowerCase();_proTemp=_productos.find(p=>(p.nombre||'').toLowerCase().includes(q));}
   if(!_proTemp){alert('Seleccioná un producto');return;}
@@ -580,7 +630,8 @@ function buscarCodPro(pfx){
   if(p){
     m.selPro(p.id);
     if(el)el.style.borderColor='var(--P)';
-    setTimeout(()=>{const f=document.getElementById(m.focoProTras);if(f)f.focus();},50);
+    // Cursor a la cantidad con el valor marcado, así se escribe encima.
+    setTimeout(()=>{const f=document.getElementById(m.focoProTras);if(f){f.focus();try{f.select();}catch(x){}}},50);
   } else {
     el.style.borderColor='var(--D)';
   }
@@ -1332,277 +1383,608 @@ async function emitirRemitoRapido(){
   return rem.id;
 }
 
+// ═══════════════════════════════════════════════════════════════════════
+// NOTA DE CRÉDITO (compu) — DEVOLUCIONES
+// ───────────────────────────────────────────────────────────────────────
+// Camino 1 "Desde la factura" (el normal): cliente → remito (o N° de
+//   rendición / carga) → productos de ESE remito, al precio NETO que se
+//   cobró (precio con el dto aplicado), sin pasar de lo vendido menos lo ya
+//   devuelto antes. Una nota de crédito por remito.
+// Camino 2 "Sin factura" (excepción): producto a mano; el precio por defecto
+//   es el del último remito de ese cliente con ese producto, neto de dto. Si
+//   nunca se lo vendieron, se avisa y va el precio actual.
+// Cada renglón guarda remito_origen_id (null en el camino 2).
+// Todo con teclado: Enter, flechas, F10 graba, F8 limpia, Fin vuelve atrás.
+// ═══════════════════════════════════════════════════════════════════════
 let _ncs=[], _ncItems=[], _ncProTemp=null;
+let _ncModo='factura';      // 'factura' (camino 1) | 'producto' (camino 2, sin factura)
+let _ncRemSel=null;         // camino 1: remito elegido
+let _ncRpProds=[];          // camino 1: productos del remito elegido
+let _ncRpSel=null;          // camino 1: producto del remito que se está cargando
+let _ncPrecioOrigen=null;   // camino 2: remito de donde salió el precio (o null)
+let _ncImputar=null;        // camino 2: remito contra el que se imputa (opcional)
 
 async function cargarNCs(){const {data}=await sb.from('notas_credito').select('*').order('created_at',{ascending:false});_ncs=data||[];}
 
-function toggleNCItems(){
-  const motivo=document.getElementById('nc-motivo').value;
-  const esDevolucion=motivo==='devolucion';
-  // Sección de items (campos producto + lista) — visible solo en devolución
-  const secProd=document.getElementById('nc-sec-producto');
-  if(secProd){
-    // Dentro de nc-sec-producto, el buscador y la grilla siempre visibles en devolución
-    // En modo descuento/error/anulación mostrar solo el campo importe
-    const gridItem=secProd.querySelector('.nc-grid-items');
-    if(gridItem)gridItem.style.display=esDevolucion?'':'none';
+// ─── Cálculos compartidos (compu y celu) ────────────────────────────────
+function _remItems(r){let it=r?.items;if(typeof it==='string'){try{it=JSON.parse(it);}catch(e){it=[];}}return Array.isArray(it)?it:[];}
+const _remNum=id=>'R-'+String(id).padStart(4,'0');
+const _fFecha=f=>(f||'').split('-').reverse().join('/');
+const _r3=x=>Math.round((x||0)*1000)/1000;
+// Precio unitario que efectivamente se cobró en ese renglón del remito.
+function _ncNetoUnit(it){return Math.round((parseFloat(it.precio)||0)*(1-(parseFloat(it.dto)||0)/100)*100)/100;}
+// Cantidad vendida en ese renglón (en los productos por kilo, el peso real).
+function _ncCantVendida(it){return it.esPeso?(parseFloat(it.peso)||0):(parseFloat(it.cant)||0);}
+function _ncSaldoRem(r){return r.saldo_pendiente!=null?(parseFloat(r.saldo_pendiente)||0):(parseFloat(r.total)||0);}
+// Cuánto de un producto ya se devolvió contra un remito en notas de crédito
+// anteriores. Las viejas sin remito_origen_id cuentan si la nota de crédito
+// tenía ese remito elegido.
+function _ncYaDevuelto(remId,prodId){
+  let tot=0;
+  (_ncs||[]).forEach(n=>{
+    if(String(n.motivo||'').startsWith('ND:'))return;
+    _remItems(n).forEach(it=>{
+      if(String(it.id)!==String(prodId))return;
+      const origen=it.remito_origen_id!=null?it.remito_origen_id:n.remito_id;
+      if(origen!=null&&String(origen)===String(remId))tot+=parseFloat(it.cant)||0;
+    });
+  });
+  return _r3(tot);
+}
+// Productos de un remito con lo vendido, lo ya devuelto y lo que queda.
+function _ncProductosRemito(r){
+  const m=new Map();
+  _remItems(r).forEach(it=>{
+    if(it.id==null)return;
+    const k=String(it.id);
+    if(!m.has(k))m.set(k,{id:it.id,nom:it.nom||'',un:it.un||'',esPeso:!!it.esPeso,vendido:0,
+      neto:_ncNetoUnit(it),precio_lista:parseFloat(it.precio)||0,dto:parseFloat(it.dto)||0,iva:it.iva||21});
+    m.get(k).vendido+=_ncCantVendida(it);
+  });
+  return [...m.values()].map(p=>{
+    p.vendido=_r3(p.vendido);
+    p.devuelto=_ncYaDevuelto(r.id,p.id);
+    p.queda=Math.max(0,_r3(p.vendido-p.devuelto));
+    return p;
+  });
+}
+// Remitos del cliente, del más nuevo al más viejo.
+function _ncRemitosCliente(cid){
+  return (_remitos||[]).filter(r=>String(r.cliente_id)===String(cid)&&!r.anulado)
+    .sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||'')||((b.id||0)-(a.id||0)));
+}
+// Último precio cobrado a ese cliente por ese producto (neto de dto), o null.
+function _ncUltimoPrecio(cid,prodId){
+  for(const r of _ncRemitosCliente(cid)){
+    const it=_remItems(r).find(x=>String(x.id)===String(prodId));
+    if(it)return {neto:_ncNetoUnit(it),remito:r,precio_lista:parseFloat(it.precio)||0,dto:parseFloat(it.dto)||0};
   }
-  const impWrap=document.getElementById('nc-importe-wrap');
-  if(impWrap)impWrap.style.display=esDevolucion?'none':'block';
-  const tb=document.getElementById('nc-totbar');if(tb)tb.style.display=esDevolucion&&_ncItems.length?'flex':'none';
-  if(!esDevolucion){_ncItems=[];const li=document.getElementById('nc-items-lista');if(li)li.innerHTML='';}
+  return null;
+}
+// Remitos del cliente en una rendición o carga (vale cualquiera de los dos números).
+function _ncRemitosPorNumero(cid,num){
+  num=String(num||'').trim();if(!num)return [];
+  return _ncRemitosCliente(cid).filter(r=>{
+    if(String(r.numero_rendicion??'')===num||String(r.carga_id??'')===num)return true;
+    const cg=r.carga_id?(_cargas||[]).find(c=>c.id===r.carga_id):null;
+    return !!cg&&String(cg.numero_rendicion??'')===num;
+  });
 }
 
+// ─── Lista elegible con teclado (↑ ↓ marcan, Enter elige, clic elige) ────
+function _klArmar(cont,opciones,sel,alElegir,extraKey){
+  const dis=opciones.map(o=>!!o.dis);
+  let s=Math.min(Math.max(sel||0,0),Math.max(opciones.length-1,0));
+  if(dis[s]){const libre=dis.findIndex(d=>!d);if(libre>=0)s=libre;}
+  cont._kl={n:opciones.length,sel:s,dis,alElegir,extraKey};
+  cont.innerHTML=opciones.map((o,i)=>`<div class="kl-op${o.dis?' dis':''}" data-i="${i}">${o.html}</div>`).join('');
+  cont.onkeydown=_klKey;
+  cont.onclick=e=>{const op=e.target.closest('.kl-op');if(!op||!cont._kl)return;cont._kl.sel=+op.dataset.i;_klPintar(cont);cont.focus({preventScroll:true});if(!cont._kl.dis[cont._kl.sel])cont._kl.alElegir(cont._kl.sel);};
+  _klPintar(cont,true);
+}
+function _klVacio(cont,txt){cont._kl=null;cont.onkeydown=null;cont.innerHTML=`<div class="kl-vacio">${txt}</div>`;}
+function _klPintar(cont,sinScroll){
+  const k=cont._kl;if(!k)return;
+  [...cont.children].forEach((d,i)=>d.classList.toggle('on',i===k.sel));
+  const op=cont.children[k.sel];
+  if(op&&!sinScroll){const a=op.offsetTop,b=a+op.offsetHeight;if(a<cont.scrollTop)cont.scrollTop=a;else if(b>cont.scrollTop+cont.clientHeight)cont.scrollTop=b-cont.clientHeight;}
+}
+function _klKey(e){
+  const cont=e.currentTarget,k=cont._kl;if(!k||e.ctrlKey||e.altKey||e.metaKey)return;
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+    e.preventDefault();e.stopPropagation();if(!k.n)return;
+    k.sel=(k.sel+(e.key==='ArrowDown'?1:-1)+k.n)%k.n;_klPintar(cont);return;
+  }
+  if(e.key==='Enter'){e.preventDefault();e.stopPropagation();if(k.n&&!k.dis[k.sel])k.alElegir(k.sel);return;}
+  if(k.extraKey&&k.extraKey(e)){e.preventDefault();e.stopPropagation();}
+}
+
+// ─── Utilidades de la ventana ───────────────────────────────────────────
+const _ncEl=id=>document.getElementById(id);
+function _ncIrA(x){const el=typeof x==='string'?_ncEl(x):x;if(!el)return;el.focus();try{if(el.select&&el.tagName==='INPUT')el.select();}catch(e){}}
+function _ncVisible(id){const el=_ncEl(id);return !!el&&el.getClientRects().length>0;}
+function _ncEsDev(){return (_ncEl('nc-motivo')?.value||'devolucion')==='devolucion';}
+function _ncCliId(){return parseInt(_ncEl('nc-cli-id')?.value)||0;}
+
+function toggleNCItems(){
+  const esDev=_ncEsDev();
+  const grid=document.querySelector('#nc-sec-producto .nc-grid-items');if(grid)grid.style.display=esDev?'':'none';
+  const pp=_ncEl('nc-paso-prods-dev');if(pp)pp.style.display=esDev?'':'none';
+  const impWrap=_ncEl('nc-importe-wrap');if(impWrap)impWrap.style.display=esDev?'none':'block';
+  if(!esDev&&_ncItems.length)_ncItems=[];
+  // Anulación de un remito elegido: el importe por defecto es lo que debe de ese remito.
+  const imp=_ncEl('nc-importe');
+  if(imp&&!esDev&&_ncModo==='factura'&&_ncRemSel&&_ncEl('nc-motivo').value==='anulacion'&&!(parseFloat(imp.value)>0))imp.value=_ncSaldoRem(_ncRemSel);
+  renderItemsNC();
+}
+
+// ─── Modo: desde la factura / sin factura ───────────────────────────────
 function ncSetModo(modo){
-  const isF=modo==='factura';
-  const secF=document.getElementById('nc-sec-factura');
-  const secP=document.getElementById('nc-sec-producto');
-  const btnF=document.getElementById('nc-modo-fac');
-  const btnP=document.getElementById('nc-modo-prod');
+  _ncModo=modo;const isF=modo==='factura';
+  const secF=_ncEl('nc-sec-factura'),secP=_ncEl('nc-sec-producto');
   if(secF)secF.style.display=isF?'block':'none';
   if(secP)secP.style.display=isF?'none':'block';
-  if(btnF){btnF.className=isF?'btn P sm':'btn sm';}
-  if(btnP){btnP.className=isF?'btn sm':'btn P sm';}
-  // Reset imputacion sections
-  const fs=document.getElementById('nc-facturas-section');if(fs)fs.style.display='none';
-  const is=document.getElementById('nc-imputacion-section');if(is)is.style.display='none';
-  const iw=document.getElementById('nc-imputacion-wrap');if(iw)iw.style.display='none';
-  _ncItems=[];
-  const li=document.getElementById('nc-items-lista');if(li)li.innerHTML='';
-  const tb=document.getElementById('nc-totbar');if(tb)tb.style.display='none';
+  const bF=_ncEl('nc-modo-fac'),bP=_ncEl('nc-modo-prod');
+  if(bF)bF.className=isF?'btn P sm':'btn sm';
+  if(bP)bP.className=isF?'btn sm':'btn P sm';
+  if(isF){if(_ncRemSel)_ncMostrarProdsRemito();else _ncMostrarRemitos();}
+  _ncRenderImputacion();
+}
+async function _ncElegirModo(modo){
+  if(modo===_ncModo)return true;
+  if(_ncItems.length&&!(await _confirmar('Se borran los productos cargados en esta nota de crédito.',
+      {titulo:'¿Cambiar de modo?',textoOk:'Cambiar (S)',textoCancelar:'No (N)',enterCancela:true})))return false;
+  _ncItems=[];_ncRemSel=null;_ncRpSel=null;_ncImputar=null;
+  renderItemsNC();ncSetModo(modo);return true;
+}
+function _ncModoKey(e){
+  const k=e.key;
+  if(k==='ArrowLeft'||k==='ArrowRight'){e.preventDefault();e.stopPropagation();_ncEl(e.target.id==='nc-modo-fac'?'nc-modo-prod':'nc-modo-fac').focus();return;}
+  let modo=null;
+  if(k==='Enter'||k===' ')modo=e.target.id==='nc-modo-fac'?'factura':'producto';
+  else if(k==='f'||k==='F')modo='factura';
+  else if(k==='s'||k==='S'||k==='p'||k==='P')modo='producto';
+  if(!modo)return;
+  e.preventDefault();e.stopPropagation();
+  _ncElegirModo(modo).then(ok=>{if(ok)_ncFocoTrasModo();else _ncFocoModo();});
+}
+function _ncFocoModo(){_ncEl(_ncModo==='factura'?'nc-modo-fac':'nc-modo-prod')?.focus();}
+function _ncFocoTrasModo(){
+  if(!_ncCliId()){_ncIrA('nc-cli-cod');return;}
+  if(_ncModo==='factura'){if(_ncRemSel)_ncFocoProductos();else _ncFocoRemitos();return;}
+  if(_ncEsDev())_ncIrA('nc-cod');else _ncFinProductos();
+}
+// Después de los productos: imputación (sin factura) → importe → observaciones.
+function _ncFinProductos(){
+  if(_ncModo==='producto'&&_ncVisible('nc-imp-lista')&&_ncEl('nc-imp-lista')._kl){_ncEl('nc-imp-lista').focus();return;}
+  _ncIrA(_ncVisible('nc-importe')?'nc-importe':'nc-obs-m');
 }
 
-function abrirNC(){
-  _ncItems=[];_ncProTemp=null;
-  ['nc-cli-q','nc-pro-q','nc-obs-m'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
-  ['nc-cli-id','nc-cli-cod','nc-cod'].forEach(id=>{const el=document.getElementById(id);if(el){el.value='';el.style.borderColor='';}});
-  const cant=document.getElementById('nc-cant');if(cant)cant.value='1';
-  const precio=document.getElementById('nc-precio');if(precio)precio.value='0';
-  const motivo=document.getElementById('nc-motivo');if(motivo)motivo.value='devolucion';
-  const imp=document.getElementById('nc-importe');if(imp)imp.value='0';
-  const fecha=document.getElementById('nc-fecha-m');if(fecha)fecha.value=hoyLocal();
-  const hist=document.getElementById('nc-historial-precio');if(hist)hist.style.display='none';
-  ncSetModo('producto');
-  toggleNCItems();
-  document.getElementById('m-nc').classList.add('on');
+// ─── Cliente ────────────────────────────────────────────────────────────
+function _ncCliCodKey(e){
+  if(e.key==='F2'){e.preventDefault();abrirBuscadorCli('nc');return;}
+  if(e.key!=='Enter'&&!(e.key==='Tab'&&!e.shiftKey))return;
+  e.preventDefault();
+  if(e.target.value.trim())buscarCodCli('nc');else _ncIrA('nc-cli-q');
 }
-
+function _ncCliQKey(e){
+  if(e.key==='F2'){e.preventDefault();abrirBuscadorCli('nc');return;}
+  if(e.key!=='Enter')return;   // con la lista abierta, Enter lo maneja la lista (teclado.js)
+  e.preventDefault();
+  if(_ncCliId())_ncFocoModo();
+}
 function dropCliNC(){
-  const q=(document.getElementById('nc-cli-q').value||'').toLowerCase();
-  const drop=document.getElementById('nc-cli-drop');
+  const q=(_ncEl('nc-cli-q').value||'').toLowerCase();
+  const drop=_ncEl('nc-cli-drop');
   if(q.length<1){drop.style.display='none';return;}
   const m=_clientes.filter(c=>(c.nombre||'').toLowerCase().includes(q));
   drop.innerHTML=m.map(c=>`<div onmousedown="selCliNC(${c.id})"><strong>${esc(c.nombre)}</strong> <span style="color:var(--txt2);font-size:11px">Saldo: ${fmt(c.saldo)}</span></div>`).join('');
   drop.style.display=m.length?'block':'none';
 }
-
 function selCliNC(id){
   const c=_clientes.find(x=>x.id===id);if(!c)return;
-  document.getElementById('nc-cli-id').value=id;
-  document.getElementById('nc-cli-q').value=c.nombre;
-  document.getElementById('nc-cli-drop').style.display='none';
-  const cc=document.getElementById('nc-cli-cod');if(cc){cc.value=c.codigo||c.id||'';cc.style.borderColor='var(--P)';}
-
-  // Si hay un producto ya seleccionado, actualizar historial ahora
-  if(_ncProTemp)_mostrarHistorialNC(_ncProTemp.id,id);
-
-  // Mostrar facturas pendientes
-  const remsPend=_remitos.filter(r=>r.cliente_id===id&&!r.cobrado).sort((a,b)=>a.fecha.localeCompare(b.fecha));
-  const renderFacturasHTML=(label)=>{
-    if(!remsPend.length) return '';
-    return `<div style="font-size:12px;color:var(--txt2);margin-bottom:6px">${label}</div>`+
-    remsPend.map(r=>`<div style="display:flex;align-items:center;gap:8px;padding:6px;border-bottom:0.5px solid var(--brd);font-size:13px">
-      <input type="radio" name="nc-factura" id="nc-fac-${r.id}" value="${r.id}" style="width:16px;height:16px"
-        onkeydown="if(event.key==='Home'){event.preventDefault();verRemitoEnCobro(${r.id})}" title="Inicio = ver factura">
-      <label for="nc-fac-${r.id}" style="flex:1;cursor:pointer">
-        <strong style="text-decoration:underline;color:var(--P);cursor:pointer" onclick="event.preventDefault();event.stopPropagation();verRemitoEnCobro(${r.id})">R-${String(r.id).padStart(4,'0')}</strong>
-        <span style="color:var(--txt2);font-size:11px;margin-left:6px">${r.fecha}</span>
-        <span style="color:var(--D);font-weight:600;margin-left:8px">${fmt(r.saldo_pendiente||r.total)}</span>
-      </label>
-    </div>`).join('');
-  };
-  // Modo factura: mostrar en nc-sec-factura
-  const facSec=document.getElementById('nc-facturas-section');
-  const facList=document.getElementById('nc-facturas-lista');
-  const facEmpty=document.getElementById('nc-facturas-empty');
-  if(facSec&&facList){
-    if(remsPend.length){
-      facSec.style.display='block';
-      facList.innerHTML=renderFacturasHTML('Seleccioná la factura a anular:');
-      if(facEmpty)facEmpty.style.display='none';
-    } else {
-      facSec.style.display='none';
-      if(facEmpty)facEmpty.style.display='block';
-    }
+  const antes=_ncCliId();
+  if(antes&&antes!==id&&(_ncItems.length||_ncRemSel)){
+    _ncItems=[];_ncRemSel=null;_ncRpSel=null;_ncImputar=null;renderItemsNC();
+    toast('Cambió el cliente: se borraron los productos cargados','warn');
   }
-  // Modo producto: mostrar en nc-imputacion-wrap
-  const impWrap=document.getElementById('nc-imputacion-wrap');
-  const impSec=document.getElementById('nc-imputacion-section');
-  const impList=document.getElementById('nc-imputacion-lista');
-  if(impWrap&&impSec&&impList){
-    if(remsPend.length){
-      impWrap.style.display='block';
-      impSec.style.display='block';
-      impList.innerHTML=renderFacturasHTML('Imputar contra (opcional):');
-    } else {
-      impWrap.style.display='none';
-      impSec.style.display='none';
-    }
-  }
+  _ncEl('nc-cli-id').value=id;
+  _ncEl('nc-cli-q').value=c.nombre;
+  _ncEl('nc-cli-drop').style.display='none';
+  const cc=_ncEl('nc-cli-cod');if(cc){cc.value=c.codigo||c.id||'';cc.style.borderColor='var(--P)';}
+  if(_ncProTemp)selProNC(_ncProTemp.id);   // recalcula el precio para este cliente
+  if(_ncModo==='factura'){if(!_ncRemSel)_ncMostrarRemitos();}
+  _ncRenderImputacion();
 }
 
+// ─── Camino 1: remitos del cliente ──────────────────────────────────────
+function _ncMostrarRemitos(lista){
+  const cont=_ncEl('nc-rem-lista');if(!cont)return;
+  _ncEl('nc-paso-remito').style.display='';
+  _ncEl('nc-paso-prods').style.display='none';
+  const cid=_ncCliId();
+  if(!cid){_klVacio(cont,'Elegí primero el cliente.');return;}
+  const rems=lista||_ncRemitosCliente(cid);
+  _ncEl('nc-rem-filtro').textContent=lista?`Mostrando ${rems.length} remito${rems.length===1?'':'s'} de la rendición / carga · Enter en el N° vacío: todos`:'';
+  if(!rems.length){_klVacio(cont,'Este cliente no tiene remitos. Para devolver igual, usá <b>Sin factura</b> (S).');return;}
+  const selIdx=_ncRemSel?Math.max(0,rems.findIndex(r=>r.id===_ncRemSel.id)):0;
+  _klArmar(cont,rems.map(r=>{
+    const s=_ncSaldoRem(r);
+    return {html:`<b style="min-width:62px">${_remNum(r.id)}</b><span style="min-width:78px">${_fFecha(r.fecha)}</span>
+      <span style="flex:1;color:var(--txt2);font-size:12px">${_remItems(r).length} producto${_remItems(r).length===1?'':'s'}${r.numero_rendicion?' · Rend. #'+r.numero_rendicion:''}${r.carga_id?' · Carga '+r.carga_id:''}</span>
+      <span style="min-width:90px;text-align:right;font-weight:600">${fmt(r.total)}</span>
+      <span style="min-width:110px;text-align:right;font-size:12px;color:${s>0?'var(--D)':'var(--txt2)'}">${s>0?'debe '+fmt(s):'cobrado'}</span>`};
+  }),selIdx,i=>_ncElegirRemito(rems[i].id),e=>{
+    if(/^[0-9]$/.test(e.key)){const n=_ncEl('nc-num-rep');n.value=e.key;n.focus();return true;}
+    if(e.key==='Tab'&&!e.shiftKey){_ncFinProductos();return true;}
+    return false;
+  });
+  cont._tecFin=()=>_ncFocoModo();
+}
+function _ncFocoRemitos(){const c=_ncEl('nc-rem-lista');if(c&&c._kl)c.focus();else _ncIrA('nc-num-rep');}
+function _ncNumRepKey(e){
+  if(e.key==='ArrowDown'){e.preventDefault();e.stopPropagation();_ncFocoRemitos();return;}
+  if(e.key!=='Enter')return;
+  e.preventDefault();e.stopPropagation();
+  const num=e.target.value.trim(),cid=_ncCliId();
+  if(!cid){_ncIrA('nc-cli-cod');return;}
+  if(!num){_ncMostrarRemitos();_ncFocoRemitos();return;}
+  const rems=_ncRemitosPorNumero(cid,num);
+  if(!rems.length){toast(`Este cliente no tiene remitos en la rendición / carga ${num}`,'warn');e.target.select();return;}
+  if(rems.length===1){_ncElegirRemito(rems[0].id);return;}
+  _ncMostrarRemitos(rems);_ncFocoRemitos();
+}
+async function _ncElegirRemito(id){
+  const r=(_remitos||[]).find(x=>x.id===id);if(!r)return;
+  if(_ncRemSel&&_ncRemSel.id!==id&&_ncItems.length){
+    const ok=await _confirmar(`Una nota de crédito es para un solo remito. Se borran los productos cargados de ${_remNum(_ncRemSel.id)}.`,
+      {titulo:'¿Cambiar de remito?',textoOk:'Cambiar (S)',textoCancelar:'No (N)',enterCancela:true});
+    if(!ok){_ncFocoRemitos();return;}
+    _ncItems=[];renderItemsNC();
+  }
+  _ncRemSel=r;_ncRpSel=null;
+  _ncMostrarProdsRemito();
+  if(!_ncEsDev()){
+    const imp=_ncEl('nc-importe');
+    if(imp&&_ncEl('nc-motivo').value==='anulacion')imp.value=_ncSaldoRem(r);
+    _ncIrA('nc-importe');return;
+  }
+  _ncFocoProductos();
+}
+function _ncVolverARemitos(){_ncRpSel=null;_ncMostrarRemitos();_ncFocoRemitos();}
+
+// ─── Camino 1: productos del remito elegido ─────────────────────────────
+function _ncMostrarProdsRemito(sel){
+  const r=_ncRemSel;if(!r)return;
+  _ncEl('nc-paso-remito').style.display='none';
+  _ncEl('nc-paso-prods').style.display='';
+  const s=_ncSaldoRem(r);
+  _ncEl('nc-rem-cab').innerHTML=`<b>${_remNum(r.id)}</b> · ${_fFecha(r.fecha)} · total ${fmt(r.total)} · <span style="color:${s>0?'var(--D)':'var(--txt2)'}">${s>0?'debe '+fmt(s):'cobrado (la devolución queda como saldo a favor)'}</span>
+    <button class="btn sm" style="margin-left:auto" onclick="_ncVolverARemitos()" title="Fin">↩ Otro remito</button>`;
+  _ncRenderProdsRemito(sel);
+}
+function _ncRenderProdsRemito(sel){
+  const cont=_ncEl('nc-rp-lista');if(!cont||!_ncRemSel)return;
+  const rid=_ncRemSel.id;
+  _ncRpProds=_ncProductosRemito(_ncRemSel).map(p=>{
+    p.enNc=_r3(_ncItems.filter(it=>String(it.id)===String(p.id)&&String(it.remito_origen_id)===String(rid)).reduce((a,it)=>a+it.cant,0));
+    p.libre=Math.max(0,_r3(p.queda-p.enNc));
+    return p;
+  });
+  if(!_ncRpProds.length){_klVacio(cont,'Este remito no tiene productos cargados.');cont._tecFin=null;return;}
+  if(sel==null){const k=cont._kl;sel=k?k.sel:0;}
+  _klArmar(cont,_ncRpProds.map(p=>({dis:p.libre<=0,html:`
+    <span style="flex:1"><b>${esc(p.nom)}</b></span>
+    <span style="font-size:12px;color:var(--txt2)">vendido ${fmtN(p.vendido,2)} ${esc(p.un)}${p.devuelto?' · devuelto antes '+fmtN(p.devuelto,2):''}${p.enNc?' · en esta NC '+fmtN(p.enNc,2):''}</span>
+    <span style="min-width:96px;text-align:right">queda <b>${fmtN(p.libre,2)}</b></span>
+    <span style="min-width:120px;text-align:right;font-weight:700">${fmt(p.neto)}${p.dto?` <span style="font-size:10px;font-weight:400">(−${fmtN(p.dto,1)}%)</span>`:''}</span>`})),
+    sel,i=>_ncElegirProdRemito(i),e=>{
+      if(e.key==='t'||e.key==='T'){_ncDevolverTodo();return true;}
+      if(e.key==='Tab'&&!e.shiftKey){_ncFinProductos();return true;}
+      return false;
+    });
+  cont._tecFin=()=>_ncVolverARemitos();
+}
+function _ncFocoProductos(){const c=_ncEl('nc-rp-lista');if(c&&c._kl)c.focus();else _ncFinProductos();}
+function _ncElegirProdRemito(i){
+  const p=_ncRpProds[i];if(!p||p.libre<=0)return;
+  _ncRpSel=p;
+  const carga=_ncEl('nc-rp-carga');carga.style.display='flex';
+  _ncEl('nc-rp-nom').textContent=p.nom;
+  _ncEl('nc-rp-info').innerHTML=`Precio cobrado en ${_remNum(_ncRemSel.id)}: <b>${fmt(p.neto)}</b>${p.dto?` (lista ${fmt(p.precio_lista)} − ${fmtN(p.dto,1)}%)`:''} · se pueden devolver hasta <b>${fmtN(p.libre,2)} ${esc(p.un)}</b>`;
+  const c=_ncEl('nc-rp-cant');
+  c.max=p.libre;c.value=p.esPeso?p.libre:Math.min(1,p.libre);
+  c._tecFin=()=>{_ncRpSel=null;carga.style.display='none';_ncFocoProductos();};
+  _ncIrA(c);
+}
+function _ncRpCantKey(e){
+  if(e.key!=='Enter')return;
+  e.preventDefault();e.stopPropagation();
+  _ncAgregarDeRemito();
+}
+function _ncSumarItemRemito(p,cant){
+  const rid=_ncRemSel.id;
+  const ex=_ncItems.find(it=>String(it.id)===String(p.id)&&String(it.remito_origen_id)===String(rid));
+  if(ex)ex.cant=_r3(ex.cant+cant);
+  else _ncItems.push({id:p.id,nom:p.nom,un:p.un,cant,precio:p.neto,precio_lista:p.precio_lista,dto:p.dto,iva:p.iva,esPeso:p.esPeso,remito_origen_id:rid});
+}
+function _ncAgregarDeRemito(){
+  const p=_ncRpSel;if(!p||!_ncRemSel)return;
+  const c=_ncEl('nc-rp-cant');
+  const cant=_r3(parseFloat(c.value)||0);
+  if(cant<=0){toast('Poné una cantidad mayor a 0','warn');_ncIrA(c);return;}
+  if(cant>p.libre+1e-9){toast(`No se puede devolver más de lo vendido: quedan ${fmtN(p.libre,2)} ${p.un}`,'warn');c.value=p.libre;_ncIrA(c);return;}
+  _ncSumarItemRemito(p,cant);
+  _ncRpSel=null;_ncEl('nc-rp-carga').style.display='none';
+  renderItemsNC();
+  _ncRenderProdsRemito(_ncRpProds.indexOf(p));
+  _ncFocoProductos();
+}
+function _ncDevolverTodo(){
+  let n=0;
+  _ncRpProds.forEach(p=>{if(p.libre>0){_ncSumarItemRemito(p,p.libre);n++;}});
+  if(!n){toast('No queda nada por devolver en este remito','warn');return;}
+  _ncRpSel=null;_ncEl('nc-rp-carga').style.display='none';
+  renderItemsNC();_ncRenderProdsRemito();_ncFocoProductos();
+  toast(`Se cargó todo lo que quedaba del remito (${n} producto${n===1?'':'s'})`);
+}
+
+// ─── Camino 2: sin factura (producto a mano) ────────────────────────────
+function _ncCodKey(e){
+  if(e.key==='F2'){e.preventDefault();abrirBuscadorPro('nc');return;}
+  if(e.key!=='Enter'&&!(e.key==='Tab'&&!e.shiftKey))return;
+  e.preventDefault();
+  if(e.target.value.trim())buscarPorCodigoNC();else _ncIrA('nc-pro-q');
+}
+function _ncProQKey(e){
+  if(e.key==='F2'){e.preventDefault();abrirBuscadorPro('nc');return;}
+  if(e.key!=='Enter')return;   // con la lista abierta, Enter lo maneja la lista (teclado.js)
+  e.preventDefault();
+  if(!e.target.value.trim()){_ncFinProductos();return;}   // vacío: terminó de cargar productos
+  if(_ncProTemp)_ncIrA('nc-cant');
+}
+function _ncCantKey(e){
+  if(e.key!=='Enter')return;
+  e.preventDefault();e.stopPropagation();
+  if(e.ctrlKey){_ncAgregarYSeguir();return;}
+  _ncIrA('nc-precio');
+}
+function _ncPrecioKey(e){
+  if(e.key==='Home'){   // Inicio: usar el último precio cobrado de la lista
+    const h=document.querySelector('#nc-historial-precio [data-precio]');
+    if(h){e.preventDefault();e.stopPropagation();h.click();_ncIrA('nc-precio');}
+    return;
+  }
+  if(e.key!=='Enter')return;
+  e.preventDefault();e.stopPropagation();
+  _ncAgregarYSeguir();
+}
+function _ncAgregarYSeguir(){
+  if(!_ncProTemp&&!(_ncEl('nc-pro-q').value||'').trim()){toast('Elegí un producto (código o nombre) antes de agregarlo','warn');_ncIrA('nc-cod');return;}
+  if(agregarItemNC()===false)return;
+  _ncIrA('nc-cod');
+}
 function buscarPorCodigoNC(){
-  const cod=(document.getElementById('nc-cod').value||'').trim();
+  const cod=(_ncEl('nc-cod').value||'').trim();
   if(!cod)return;
   const prod=_productos.find(p=>String(p.codigo).trim()===cod);
   if(prod){
     selProNC(prod.id);
-    document.getElementById('nc-cod').style.borderColor='var(--P)';
-    document.getElementById('nc-cant').focus();
+    _ncEl('nc-cod').style.borderColor='var(--P)';
+    _ncIrA('nc-cant');
   } else {
-    document.getElementById('nc-cod').style.borderColor='var(--D)';
+    _ncEl('nc-cod').style.borderColor='var(--D)';
   }
 }
-
 function dropProNC(){
-  const q=(document.getElementById('nc-pro-q').value||'').toLowerCase();
-  const drop=document.getElementById('nc-pro-drop');
+  const q=(_ncEl('nc-pro-q').value||'').toLowerCase();
+  const drop=_ncEl('nc-pro-drop');
   if(q.length<1){drop.style.display='none';_ncProTemp=null;return;}
   const m=_productos.filter(p=>(p.nombre||'').toLowerCase().includes(q)||(p.codigo||'').toString().includes(q));
   drop.innerHTML=m.map(p=>`<div onmousedown="selProNC(${p.id})"><strong>${esc(p.nombre)}</strong> <span style="color:var(--txt2);font-size:11px">${fmt(p.precio)} · stock:${p.stock||0} ${p.unidad||''}</span></div>`).join('');
   drop.style.display=m.length?'block':'none';
 }
-
-function _mostrarHistorialNC(prodId, cliId){
-  if(!cliId||!prodId){
-    const secHist=document.getElementById('nc-historial-precio');
-    if(secHist){
-      if(prodId&&!cliId){secHist.style.display='block';secHist.innerHTML='<div style="font-size:12px;color:var(--W);padding:6px">⚠ Seleccioná el cliente para ver el historial de precios</div>';}
-      else secHist.style.display='none';
-    }
-    return;
-  }
-  const prod=_productos.find(x=>x.id===prodId);
-  const remitosCliente=_remitos.filter(r=>r.cliente_id===cliId&&r.items);
-  const historial=[];
-  remitosCliente.forEach(r=>{
-    let items=r.items;
-    if(typeof items==='string'){try{items=JSON.parse(items);}catch(e){return;}}
-    if(!Array.isArray(items))return;
-    const item=items.find(it=>it.id===prodId||it.prod_id===prodId||(it.nom||'').toLowerCase()===(prod?.nombre||'').toLowerCase());
-    if(item)historial.push({fecha:r.fecha,remito_id:r.id,precio:item.precio||item.p||0,cant:item.cant||item.q||1});
+// Últimos precios COBRADOS (netos de descuento) de ese producto a ese cliente.
+function _mostrarHistorialNC(prodId,cliId){
+  const sec=_ncEl('nc-historial-precio');if(!sec)return;
+  if(!cliId||!prodId){sec.style.display='none';return;}
+  const hist=[];
+  _ncRemitosCliente(cliId).forEach(r=>{
+    const it=_remItems(r).find(x=>String(x.id)===String(prodId));
+    if(it)hist.push({fecha:r.fecha,remito_id:r.id,neto:_ncNetoUnit(it),lista:parseFloat(it.precio)||0,dto:parseFloat(it.dto)||0,cant:_ncCantVendida(it),un:it.un||''});
   });
-  const secHist=document.getElementById('nc-historial-precio');
-  if(!secHist)return;
-  if(historial.length){
-    historial.sort((a,b)=>b.fecha.localeCompare(a.fecha));
-    secHist.style.display='block';
-    secHist.innerHTML=`<div style="font-size:11px;font-weight:600;color:var(--txt2);text-transform:uppercase;margin-bottom:6px">Últimos remitos con este producto</div>`+
-      historial.slice(0,5).map(h=>`
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:var(--bg2);border-radius:6px;margin-bottom:4px;cursor:pointer"
-        onclick="document.getElementById('nc-precio').value='${h.precio}';this.closest('#nc-historial-precio').querySelectorAll('div[onclick]').forEach(d=>d.style.background='var(--bg2)');this.style.background='var(--PL)'">
-        <span style="font-size:12px">R-${String(h.remito_id).padStart(4,'0')} · ${h.fecha} · ${fmtN(h.cant,2)} ${prod?.unidad||''}</span>
-        <span style="font-size:13px;font-weight:700;color:var(--PD)">${fmt(h.precio)} <span style="font-size:10px;color:var(--txt2)">👆 usar</span></span>
-      </div>`).join('');
-  } else {
-    secHist.style.display='block';
-    secHist.innerHTML='<div style="font-size:12px;color:var(--txt2);padding:6px">Sin remitos con este producto para el cliente seleccionado</div>';
-  }
+  if(!hist.length){sec.style.display='none';return;}
+  sec.style.display='block';
+  sec.innerHTML=`<div style="font-size:11px;font-weight:600;color:var(--txt2);text-transform:uppercase;margin-bottom:6px">Últimos remitos con este producto (precio cobrado) · Inicio = usar el primero</div>`+
+    hist.slice(0,5).map(h=>`<div data-precio="${h.neto}" style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:var(--bg);border-radius:6px;margin-bottom:4px;cursor:pointer"
+      onclick="_ncEl('nc-precio').value='${h.neto}';this.parentNode.querySelectorAll('[data-precio]').forEach(d=>d.style.background='var(--bg)');this.style.background='var(--PL)'">
+      <span style="font-size:12px">${_remNum(h.remito_id)} · ${_fFecha(h.fecha)} · ${fmtN(h.cant,2)} ${esc(h.un)}</span>
+      <span style="font-size:13px;font-weight:700;color:var(--PD)">${fmt(h.neto)}${h.dto?` <span style="font-size:10px;font-weight:400;color:var(--txt2)">(${fmt(h.lista)} − ${fmtN(h.dto,1)}%)</span>`:''} <span style="font-size:10px;color:var(--txt2)">👆 usar</span></span>
+    </div>`).join('');
 }
-
 function selProNC(id){
   _ncProTemp=_productos.find(x=>x.id===id);if(!_ncProTemp)return;
-  document.getElementById('nc-pro-q').value=_ncProTemp.nombre;
-  document.getElementById('nc-pro-drop').style.display='none';
-  document.getElementById('nc-precio').value=_ncProTemp.precio||0;
-  const cp=document.getElementById('nc-cod');if(cp){cp.value=_ncProTemp.codigo||_ncProTemp.id;cp.style.borderColor='var(--P)';}
-
-  // Buscar historial de precios de este producto para el cliente seleccionado
-  const cliId=parseInt(document.getElementById('nc-cli-id').value)||0;
-  _mostrarHistorialNC(id,cliId);
+  _ncEl('nc-pro-q').value=_ncProTemp.nombre;
+  _ncEl('nc-pro-drop').style.display='none';
+  const cp=_ncEl('nc-cod');if(cp){cp.value=_ncProTemp.codigo||_ncProTemp.id;cp.style.borderColor='var(--P)';}
+  // Precio por defecto: el último que se le cobró a este cliente, neto de descuento.
+  const cid=_ncCliId();
+  const u=cid?_ncUltimoPrecio(cid,id):null;
+  const aviso=_ncEl('nc-precio-aviso');
+  _ncPrecioOrigen=u?u.remito.id:null;
+  if(u){
+    _ncEl('nc-precio').value=u.neto;
+    aviso.className='nc-aviso';
+    aviso.innerHTML=`Precio cobrado en el último remito ${_remNum(u.remito.id)} (${_fFecha(u.remito.fecha)}): <b>${fmt(u.neto)}</b>${u.dto?` = ${fmt(u.precio_lista)} − ${fmtN(u.dto,1)}%`:''}`;
+  } else {
+    _ncEl('nc-precio').value=_ncProTemp.precio||0;
+    aviso.className='nc-aviso warn';
+    aviso.innerHTML=cid
+      ?`⚠️ A este cliente nunca se le vendió este producto: se usa el <b>precio actual</b> (${fmt(_ncProTemp.precio||0)}). Revisalo antes de grabar.`
+      :`⚠️ Elegí el cliente para buscar el precio cobrado. Por ahora va el precio actual (${fmt(_ncProTemp.precio||0)}).`;
+  }
+  aviso.style.display='block';
+  _mostrarHistorialNC(id,cid);
 }
-
 function agregarItemNC(){
-  if(!_ncProTemp){const q=(document.getElementById('nc-pro-q').value||'').toLowerCase();_ncProTemp=_productos.find(p=>(p.nombre||'').toLowerCase().includes(q));}
-  if(!_ncProTemp){alert('Seleccioná un producto');return;}
-  const cant=parseFloat(document.getElementById('nc-cant').value)||1;
-  const precio=parseFloat(document.getElementById('nc-precio').value)||0;
-  const ex=_ncItems.find(i=>i.id===_ncProTemp.id);
-  if(ex){ex.cant+=cant;}
-  else{_ncItems.push({id:_ncProTemp.id,nom:_ncProTemp.nombre,un:_ncProTemp.unidad||'',cant,precio,iva:_ncProTemp.iva||21});}
-  _ncProTemp=null;
-  document.getElementById('nc-pro-q').value='';
-  document.getElementById('nc-cant').value='1';
-  const _ncc=document.getElementById('nc-cod');if(_ncc){_ncc.value='';_ncc.style.borderColor='';}
+  if(!_ncProTemp){const q=(_ncEl('nc-pro-q').value||'').toLowerCase();if(q){const p=_productos.find(p=>(p.nombre||'').toLowerCase().includes(q));if(p)selProNC(p.id);}}
+  if(!_ncProTemp){toast('Elegí un producto','warn');return false;}
+  const cant=_r3(parseFloat(_ncEl('nc-cant').value)||0);
+  if(cant<=0){toast('Poné una cantidad mayor a 0','warn');_ncIrA('nc-cant');return false;}
+  const precio=parseFloat(_ncEl('nc-precio').value)||0;
+  const ex=_ncItems.find(i=>i.id===_ncProTemp.id&&i.remito_origen_id==null&&i.precio===precio);
+  if(ex){ex.cant=_r3(ex.cant+cant);}
+  else{_ncItems.push({id:_ncProTemp.id,nom:_ncProTemp.nombre,un:_ncProTemp.unidad||'',cant,precio,
+    precio_lista:_ncProTemp.precio||0,iva:_ncProTemp.iva||21,remito_origen_id:null,precio_de_remito:_ncPrecioOrigen});}
+  _ncProTemp=null;_ncPrecioOrigen=null;
+  _ncEl('nc-pro-q').value='';
+  _ncEl('nc-cant').value='1';
+  _ncEl('nc-precio').value='0';
+  const _ncc=_ncEl('nc-cod');if(_ncc){_ncc.value='';_ncc.style.borderColor='';}
+  const av=_ncEl('nc-precio-aviso');if(av)av.style.display='none';
+  const h=_ncEl('nc-historial-precio');if(h)h.style.display='none';
   renderItemsNC();
+  return true;
+}
+// Imputación opcional contra un remito pendiente (solo sin factura).
+function _ncRenderImputacion(){
+  const wrap=_ncEl('nc-imputacion-wrap'),cont=_ncEl('nc-imp-lista');if(!wrap||!cont)return;
+  const cid=_ncCliId();
+  const pend=cid?_ncRemitosCliente(cid).filter(r=>!r.cobrado):[];
+  if(_ncModo!=='producto'||!pend.length){wrap.style.display='none';_ncImputar=null;_klVacio(cont,'');return;}
+  wrap.style.display='block';
+  if(_ncImputar&&!pend.some(r=>r.id===_ncImputar))_ncImputar=null;
+  const ops=[{id:null,html:'<span style="flex:1">Sin imputar</span>'}].concat(pend.map(r=>({id:r.id,
+    html:`<b style="min-width:62px">${_remNum(r.id)}</b><span style="flex:1">${_fFecha(r.fecha)}</span><span style="color:var(--D);font-weight:600">debe ${fmt(_ncSaldoRem(r))}</span>`})));
+  const sel=Math.max(0,ops.findIndex(o=>o.id===_ncImputar));
+  _klArmar(cont,ops.map((o,i)=>({html:`<span style="width:16px">${i===sel?'✓':''}</span>`+o.html})),sel,i=>{
+    _ncImputar=ops[i].id;_ncRenderImputacion();_ncIrA(_ncVisible('nc-importe')?'nc-importe':'nc-obs-m');
+  });
 }
 
+// ─── Renglones de la nota de crédito ────────────────────────────────────
+function _ncMaxItem(it){
+  if(it.remito_origen_id==null)return Infinity;
+  const r=(_remitos||[]).find(x=>x.id===it.remito_origen_id);
+  const p=r&&_ncProductosRemito(r).find(x=>String(x.id)===String(it.id));
+  if(!p)return it.cant;
+  const otros=_ncItems.filter(o=>o!==it&&String(o.id)===String(it.id)&&String(o.remito_origen_id)===String(it.remito_origen_id)).reduce((a,o)=>a+o.cant,0);
+  return Math.max(0,_r3(p.queda-otros));
+}
+function _ncEditarCant(i,v){
+  const it=_ncItems[i];if(!it)return;
+  let c=_r3(parseFloat(v)||0);
+  if(c<=0){_ncQuitar(i);return;}
+  const max=_ncMaxItem(it);
+  if(c>max+1e-9){toast(`No se puede devolver más de lo vendido: máximo ${fmtN(max,2)} ${it.un}`,'warn');c=max;}
+  it.cant=c;renderItemsNC();
+  if(_ncModo==='factura'&&_ncRemSel)_ncRenderProdsRemito();
+}
+function _ncQuitar(i){
+  _ncItems.splice(i,1);renderItemsNC();
+  if(_ncModo==='factura'&&_ncRemSel)_ncRenderProdsRemito();
+}
 function renderItemsNC(){
-  const el=document.getElementById('nc-items-lista');
-  const tb=document.getElementById('nc-totbar');
+  const el=_ncEl('nc-items-lista');
+  const tb=_ncEl('nc-totbar');
+  if(!el||!tb)return;
   if(!_ncItems.length){el.innerHTML='';tb.style.display='none';return;}
   let tot=0;
   el.innerHTML=_ncItems.map((it,i)=>{
     const subtot=it.precio*it.cant;tot+=subtot;
     return `<div class="pitem">
-      <span class="pnom">${esc(it.nom)}</span>
-      <input type="number" value="${it.cant}" min="0.01" step="0.01" onchange="_ncItems[${i}].cant=parseFloat(this.value)||0;renderItemsNC()" style="width:70px">
-      <span style="color:var(--txt2);font-size:11px">${it.un}</span>
+      <span class="pnom">${esc(it.nom)}${it.remito_origen_id!=null?` <span style="font-size:11px;color:var(--txt2)">· ${_remNum(it.remito_origen_id)}</span>`:' <span style="font-size:11px;color:var(--W)">· sin factura</span>'}</span>
+      <input type="number" value="${it.cant}" min="0" step="0.01" onchange="_ncEditarCant(${i},this.value)" style="width:70px">
+      <span style="color:var(--txt2);font-size:11px">${esc(it.un||'')} × ${fmt(it.precio)}</span>
       <span class="ptot">${fmt(subtot)}</span>
-      <button class="btn D sm" onclick="_ncItems.splice(${i},1);renderItemsNC()">🗑</button>
+      <button class="btn D sm" onclick="_ncQuitar(${i})" title="Quitar">🗑</button>
     </div>`;
   }).join('');
   tb.style.display='flex';
-  const totalEl = document.getElementById('nc-total-show');
-  if (totalEl) totalEl.textContent = fmt(tot);
+  const totalEl=_ncEl('nc-total-show');
+  if(totalEl)totalEl.textContent=fmt(Math.round(tot*100)/100);
 }
 
+// ─── Abrir ──────────────────────────────────────────────────────────────
+// opts: {clienteId, remitoId} para entrar con el remito ya elegido (desde
+// Rendición o Cobranza), o {clienteId, remitos:[...]} para mostrar solo esos.
+function abrirNC(opts){
+  opts=opts||{};
+  _ncItems=[];_ncProTemp=null;_ncRemSel=null;_ncRpSel=null;_ncRpProds=[];_ncPrecioOrigen=null;_ncImputar=null;
+  ['nc-cli-q','nc-pro-q','nc-obs-m','nc-num-rep'].forEach(id=>{const el=_ncEl(id);if(el)el.value='';});
+  ['nc-cli-id','nc-cli-cod','nc-cod'].forEach(id=>{const el=_ncEl(id);if(el){el.value='';el.style.borderColor='';}});
+  const set=(id,v)=>{const el=_ncEl(id);if(el)el.value=v;};
+  set('nc-cant','1');set('nc-precio','0');set('nc-motivo','devolucion');set('nc-importe','0');set('nc-fecha-m',hoyLocal());
+  ['nc-historial-precio','nc-precio-aviso','nc-rp-carga'].forEach(id=>{const el=_ncEl(id);if(el)el.style.display='none';});
+  ncSetModo('factura');
+  toggleNCItems();
+  _ncEl('m-nc').classList.add('on');
+  _ncEl('m-nc').querySelector('.mb').scrollTop=0;
+  if(opts.clienteId){
+    selCliNC(opts.clienteId);
+    if(opts.remitoId)_ncElegirRemito(opts.remitoId);
+    else if(opts.remitos)_ncMostrarRemitos(opts.remitos);
+  }
+  setTimeout(()=>{
+    if(opts.remitoId)_ncFocoProductos();
+    else if(opts.clienteId)_ncFocoRemitos();
+    else _ncIrA('nc-cli-cod');
+  },80);
+}
+// Desde Rendición: el remito de ese cliente en ese reparto ya elegido.
+function abrirNCDesdeRendicion(cid,fecha){
+  const rems=_ncRemitosCliente(cid).filter(r=>r.fecha===fecha);
+  abrirNC({clienteId:cid,remitoId:rems.length===1?rems[0].id:null,remitos:rems.length>1?rems:null});
+}
+
+// ─── Grabar ─────────────────────────────────────────────────────────────
 async function guardarNC(){
-  const cid=document.getElementById('nc-cli-id').value;
+  const cid=_ncEl('nc-cli-id').value;
   if(!cid){alert('Seleccioná un cliente');return;}
-  const motivo=document.getElementById('nc-motivo').value;
+  const motivo=_ncEl('nc-motivo').value;
   const c=_clientes.find(x=>x.id==cid);
+  const remito_id=_ncModo==='factura'?(_ncRemSel?.id||null):(_ncImputar||null);
+  if(_ncModo==='factura'&&!remito_id){alert('Elegí el remito de la devolución (o usá "Sin factura")');return;}
   let imp=0;
   if(motivo==='devolucion'){
     if(!_ncItems.length){alert('Agregá al menos un producto a devolver');return;}
+    // Control final: ningún renglón puede pasar de lo vendido menos lo ya devuelto.
+    for(const it of _ncItems){
+      const max=_ncMaxItem(it);
+      if(it.cant>max+1e-9){alert(`${it.nom}: se pueden devolver como máximo ${fmtN(max,2)} ${it.un||''} de ${_remNum(it.remito_origen_id)}.`);return;}
+    }
     imp=_ncItems.reduce((a,it)=>a+it.precio*it.cant,0);
   } else {
-    imp=parseFloat(document.getElementById('nc-importe')?.value)||0;
+    imp=parseFloat(_ncEl('nc-importe')?.value)||0;
     if(imp<=0){alert('Ingresá un importe');return;}
   }
   imp=Math.round(imp*100)/100;
 
-  // Ver si hay factura seleccionada para imputar
-  const facturaSeleccionada=document.querySelector('input[name="nc-factura"]:checked');
-  const remito_id=facturaSeleccionada?parseInt(facturaSeleccionada.value):null;
-
   const {data:nc,error}=await sb.from('notas_credito').insert({
     cliente_id:parseInt(cid),cliente:c?.nombre||'?',
-    fecha:document.getElementById('nc-fecha-m').value,
+    fecha:_ncEl('nc-fecha-m').value,
     motivo,importe:imp,
     items:motivo==='devolucion'?_ncItems:null,
-    observaciones:document.getElementById('nc-obs-m').value,
+    observaciones:_ncEl('nc-obs-m').value,
     remito_id:remito_id
   }).select().single();
   if(error){alert('Error: '+error.message);return;}
 
-  // Descontar saldo cliente
-  if(c){await sb.from('clientes').update({saldo:Math.max(0,(c.saldo||0)-imp)}).eq('id',c.id);}
+  // Saldo del cliente: sin tope en 0. Si lo devuelto supera lo que debía
+  // (ej. el remito ya estaba cobrado), la diferencia queda como saldo a favor.
+  const saldoNuevo=c?Math.round(((c.saldo||0)-imp)*100)/100:0;
+  if(c){await sb.from('clientes').update({saldo:saldoNuevo}).eq('id',c.id);}
 
-  // Si hay factura seleccionada, actualizar su saldo pendiente
+  // Remito: baja lo que queda por cobrar de ese remito.
   if(remito_id){
     const rem=_remitos.find(r=>r.id===remito_id);
     if(rem){
-      const saldoActual=rem.saldo_pendiente||rem.total;
-      const nuevoSaldo=Math.max(0,saldoActual-imp);
-      await sb.from('remitos').update({
-        saldo_pendiente:nuevoSaldo,
-        cobrado:nuevoSaldo<=0
-      }).eq('id',remito_id);
+      const nuevoSaldo=Math.max(0,Math.round((_ncSaldoRem(rem)-imp)*100)/100);
+      await sb.from('remitos').update({saldo_pendiente:nuevoSaldo,cobrado:nuevoSaldo<=0}).eq('id',remito_id);
     }
   }
 
-  // Si es devolución, devolver stock
+  // Devolución: vuelve el stock.
   if(motivo==='devolucion'){
     for(const it of _ncItems){
       const prod=_productos.find(p=>p.id===it.id);
@@ -1615,7 +1997,9 @@ async function guardarNC(){
   cerrar('m-nc');
   await Promise.all([cargarClientes(),cargarProductos(),cargarNCs(),cargarRemitos()]);
   renderCC();renderDash();actualizarDeuda();renderNCs();renderProductos();renderRemitos();
-  alert(`✅ Nota de crédito emitida por ${fmt(imp)}.\nSaldo de ${c?.nombre} actualizado.${remito_id?' Imputada contra R-'+String(remito_id).padStart(4,'0')+'.':''}${motivo==='devolucion'?' Stock actualizado.':''}`);
+  // Si se cargó desde Cobranza, refrescar las facturas pendientes de ese cliente.
+  if(document.getElementById('cob-cli-id')?.value==String(cid)&&typeof selCliCob==='function')selCliCob(parseInt(cid));
+  alert(`✅ Nota de crédito emitida por ${fmt(imp)}.\nSaldo de ${c?.nombre} actualizado${saldoNuevo<0?` (queda ${fmt(-saldoNuevo)} a favor del cliente)`:''}.${remito_id?' Imputada contra '+_remNum(remito_id)+'.':''}${motivo==='devolucion'?' Stock actualizado.':''}`);
   return nc.id;
 }
 
@@ -3246,7 +3630,8 @@ async function guardarPedidoYVolver() {
 let _ncmItems = [];
 let _ncmProTemp = null;
 let _ncmCliTemp = null;
-let _ncmProdsDisponibles = []; // productos que el cliente compró y puede devolver
+let _ncmProdsDisponibles = []; // productos del remito elegido que se pueden devolver
+let _ncmRemSel = null;         // remito elegido: primero el remito, después sus productos
 
 // ─── ABRIR NOTA DE CRÉDITO MÓVIL ──────────────────────────────────────
 
@@ -3256,6 +3641,7 @@ function abrirNCMovil() {
   _ncmProTemp = null;
   _ncmCliTemp = null;
   _ncmProdsDisponibles = [];
+  _ncmRemSel = null;
   
   // Cliente
   document.getElementById('ncm-cli-q').value = '';
@@ -3389,82 +3775,112 @@ function seleccionarClienteNCM(id) {
   _ncmCargarProductosCliente(id);
 }
 
-// Arma la lista de productos que el cliente compró (según _remitos),
-// sumando cantidades y quedándose con el remito más reciente como origen.
+// Devolución desde la factura: primero se elige el remito (del más nuevo al
+// más viejo) y después sus productos, al precio NETO que se cobró en ese
+// remito y sin pasar de lo vendido menos lo ya devuelto. Una nota de crédito
+// por remito (mismos cálculos que la compu: _ncProductosRemito en esta hoja).
 function _ncmCargarProductosCliente(clienteId) {
-  const remitos = _remitos.filter(r => String(r.cliente_id) === String(clienteId) && !r.anulado);
-  const productos = {};
-  
-  remitos.forEach(r => {
-    (r.items || []).forEach(it => {
-      const pid = it.id;
-      if (!pid) return;
-      if (!productos[pid]) {
-        productos[pid] = {
-          id: pid,
-          nom: it.nom || '',
-          un: it.un || 'un',
-          cantidadDisponible: 0,
-          precio: it.precio || 0,
-          remitoOrigenId: r.id,
-          remitoOrigenFecha: r.fecha
-        };
-      }
-      productos[pid].cantidadDisponible += (it.esPeso ? (it.peso || 0) : (it.cant || 0));
-      // Remito más reciente como origen
-      if ((r.fecha || '') > (productos[pid].remitoOrigenFecha || '')) {
-        productos[pid].remitoOrigenId = r.id;
-        productos[pid].remitoOrigenFecha = r.fecha;
-        productos[pid].precio = it.precio || productos[pid].precio;
-      }
-    });
-  });
-  
-  _ncmProdsDisponibles = Object.values(productos).sort((a, b) => (a.nom || '').localeCompare(b.nom || ''));
-  
+  _ncmRemSel = null;
+  _ncmProdsDisponibles = [];
+  const rems = _ncRemitosCliente(clienteId);
   const prodsSection = document.getElementById('ncm-prods-section');
   const sinRemitos = document.getElementById('ncm-sin-remitos');
-  
-  if (_ncmProdsDisponibles.length === 0) {
+  if (!rems.length) {
     prodsSection.style.display = 'none';
     sinRemitos.style.display = 'block';
-    sinRemitos.innerHTML = '⚠️ Este cliente no tiene remitos registrados.<br>Podés cargar productos igual, pero verificá antes de emitir la devolución.';
-  } else {
-    prodsSection.style.display = 'block';
-    sinRemitos.style.display = 'none';
-    document.getElementById('ncm-pro-q').value = '';
-    _renderProductosNCMDisponibles('');
+    sinRemitos.innerHTML = '⚠️ Este cliente no tiene remitos registrados.<br>Sin un remito no se puede saber qué precio se le cobró: cargá la devolución desde la compu ("Sin factura").';
+    return;
   }
+  prodsSection.style.display = 'block';
+  sinRemitos.style.display = 'none';
+  document.getElementById('ncm-pro-q').value = '';
+  _renderProductosNCMDisponibles('');
 }
 
-// Renderiza la lista de productos disponibles aplicando un filtro opcional.
+// Elige el remito. Si ya había productos de otro remito, pregunta antes.
+function _ncmElegirRemito(remId) {
+  const r = (_remitos || []).find(x => x.id === remId);
+  if (!r) return;
+  if (_ncmRemSel && _ncmRemSel.id !== remId && _ncmItems.length) {
+    if (!confirm(`Una nota de crédito es para un solo remito. Se borran los productos cargados de ${_remNum(_ncmRemSel.id)}. ¿Seguir?`)) return;
+    _ncmItems = [];
+    renderItemsNCM();
+    actualizarTotalNCM();
+  }
+  _ncmRemSel = r;
+  _ncmActualizarDisponibles();
+  document.getElementById('ncm-pro-q').value = '';
+  _renderProductosNCMDisponibles('');
+}
+
+function _ncmVolverARemitos() {
+  _ncmRemSel = null;
+  document.getElementById('ncm-pro-q').value = '';
+  _renderProductosNCMDisponibles('');
+}
+
+// Productos del remito elegido: cantidadDisponible = vendido − ya devuelto antes.
+function _ncmActualizarDisponibles() {
+  _ncmProdsDisponibles = _ncmRemSel ? _ncProductosRemito(_ncmRemSel).map(p => ({
+    id: p.id, nom: p.nom, un: p.un || 'un', esPeso: p.esPeso, iva: p.iva,
+    cantidadDisponible: p.queda, vendido: p.vendido, devuelto: p.devuelto,
+    precio: p.neto, precio_lista: p.precio_lista, dto: p.dto,
+    remitoOrigenId: _ncmRemSel.id, remitoOrigenFecha: _ncmRemSel.fecha
+  })) : [];
+}
+
+// Lista: sin remito elegido muestra los remitos; con remito, sus productos.
 function _renderProductosNCMDisponibles(filtro) {
   const lista = document.getElementById('ncm-prods-lista');
   if (!lista) return;
-  
   const q = (filtro || '').toLowerCase().trim();
-  const prods = q
-    ? _ncmProdsDisponibles.filter(p => (p.nom || '').toLowerCase().includes(q))
-    : _ncmProdsDisponibles;
-  
-  if (!prods.length) {
-    lista.innerHTML = '<div style="padding:16px;text-align:center;color:var(--txt2);font-size:13px;">Sin productos que coincidan</div>';
+  const fila = 'display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--brd);';
+
+  if (!_ncmRemSel) {
+    const cid = document.getElementById('ncm-cli-id').value;
+    const rems = _ncRemitosCliente(cid).filter(r => !q || _remNum(r.id).toLowerCase().includes(q)
+      || String(r.id).includes(q) || _fFecha(r.fecha).includes(q) || String(r.numero_rendicion ?? '') === q);
+    document.getElementById('ncm-pro-q').placeholder = 'Filtrar remitos (N°, fecha o rendición)...';
+    lista.innerHTML = rems.length ? '<div style="padding:8px 14px;font-size:12px;color:var(--txt2);">1) Elegí el remito de la devolución</div>' + rems.map(r => {
+      const s = _ncSaldoRem(r);
+      return `<div onclick="_ncmElegirRemito(${r.id})" style="${fila}cursor:pointer;">
+        <div style="flex:1;min-width:0;">
+          <div style="font-weight:700;font-size:14px;">${_remNum(r.id)} · ${_fFecha(r.fecha)}</div>
+          <div style="font-size:11px;color:var(--txt2);margin-top:2px;">${_remItems(r).length} productos${r.numero_rendicion ? ' · Rend. #' + r.numero_rendicion : ''}</div>
+        </div>
+        <div style="text-align:right;flex-shrink:0;margin-left:10px;">
+          <div style="font-size:13px;font-weight:700;">${fmt(r.total)}</div>
+          <div style="font-size:11px;color:${s > 0 ? 'var(--D)' : 'var(--txt2)'};">${s > 0 ? 'debe ' + fmt(s) : 'cobrado'}</div>
+        </div>
+      </div>`;
+    }).join('') : '<div style="padding:16px;text-align:center;color:var(--txt2);font-size:13px;">Sin remitos que coincidan</div>';
     return;
   }
-  
-  lista.innerHTML = prods.map(p => {
-    const yaAgregado = _ncmItems.find(it => it.id === p.id);
-    const restante = p.cantidadDisponible - (yaAgregado?.cant || 0);
+
+  document.getElementById('ncm-pro-q').placeholder = 'Filtrar productos...';
+  const cab = `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:var(--PL);border-bottom:1px solid var(--brd);">
+    <div style="font-size:13px;"><b>${_remNum(_ncmRemSel.id)}</b> · ${_fFecha(_ncmRemSel.fecha)}</div>
+    <button onclick="_ncmVolverARemitos()" style="background:#fff;border:1.5px solid var(--P);color:var(--P);border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;">↩ Otro remito</button>
+  </div>`;
+  const prods = q ? _ncmProdsDisponibles.filter(p => (p.nom || '').toLowerCase().includes(q)) : _ncmProdsDisponibles;
+  if (!prods.length) {
+    lista.innerHTML = cab + '<div style="padding:16px;text-align:center;color:var(--txt2);font-size:13px;">Sin productos que coincidan</div>';
+    return;
+  }
+  lista.innerHTML = cab + prods.map(p => {
+    const yaAgregado = _ncmItems.find(it => String(it.id) === String(p.id));
+    const restante = _r3(p.cantidadDisponible - (yaAgregado?.cant || 0));
     const sinRestante = restante <= 0;
     return `<div ${sinRestante ? '' : `onclick="_ncmAgregarProducto(${p.id})"`}
-      style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--brd);cursor:${sinRestante ? 'default' : 'pointer'};${sinRestante ? 'opacity:0.55;' : ''}">
+      style="${fila}cursor:${sinRestante ? 'default' : 'pointer'};${sinRestante ? 'opacity:0.55;' : ''}">
       <div style="flex:1;min-width:0;">
         <div style="font-weight:600;font-size:14px;color:var(--txt);">${esc(p.nom)}</div>
-        <div style="font-size:11px;color:var(--txt2);margin-top:2px;">Comprado: ${fmtN(p.cantidadDisponible,2)} ${esc(p.un)} · R-${String(p.remitoOrigenId).padStart(4,'0')}</div>
+        <div style="font-size:11px;color:var(--txt2);margin-top:2px;">Vendido: ${fmtN(p.vendido,2)} ${esc(p.un)}${p.devuelto ? ' · ya devuelto: ' + fmtN(p.devuelto,2) : ''} · queda ${fmtN(p.cantidadDisponible,2)}</div>
         ${yaAgregado ? `<div style="font-size:11px;color:var(--P);font-weight:600;margin-top:2px;">✓ ${fmtN(yaAgregado.cant,2)} ${esc(p.un)} en la devolución</div>` : ''}
       </div>
       <div style="text-align:right;flex-shrink:0;margin-left:10px;">
         <div style="font-size:13px;font-weight:700;color:var(--PD);">${fmt(p.precio)}</div>
+        ${p.dto ? `<div style="font-size:10px;color:var(--txt2);">${fmt(p.precio_lista)} − ${fmtN(p.dto,1)}%</div>` : ''}
         <div style="font-size:16px;color:${sinRestante ? 'var(--txt2)' : 'var(--P)'};margin-top:2px;font-weight:700;">${sinRestante ? '—' : '+'}</div>
       </div>
     </div>`;
@@ -3475,20 +3891,20 @@ function filtrarProductosNCM() {
   _renderProductosNCMDisponibles(document.getElementById('ncm-pro-q')?.value || '');
 }
 
-// Agrega el producto (con toda la cantidad disponible). Si ya estaba,
-// se queda con el máximo disponible — el usuario puede bajar la cantidad
-// desde el carrito con el input de la lista de items.
+// Agrega el producto con toda la cantidad que queda (vendido − ya devuelto),
+// al precio neto cobrado en el remito. La cantidad se puede bajar desde la
+// lista de items.
 function _ncmAgregarProducto(prodId) {
-  const p = _ncmProdsDisponibles.find(x => x.id === prodId);
+  const p = _ncmProdsDisponibles.find(x => String(x.id) === String(prodId));
   if (!p) return;
-  
-  const yaAgregado = _ncmItems.find(it => it.id === p.id);
-  const restante = p.cantidadDisponible - (yaAgregado?.cant || 0);
+
+  const yaAgregado = _ncmItems.find(it => String(it.id) === String(p.id));
+  const restante = _r3(p.cantidadDisponible - (yaAgregado?.cant || 0));
   if (restante <= 0) {
-    alert('Ya agregaste toda la cantidad disponible');
+    alert('Ya agregaste toda la cantidad que se puede devolver de este remito');
     return;
   }
-  
+
   if (yaAgregado) {
     yaAgregado.cant = p.cantidadDisponible;
   } else {
@@ -3497,16 +3913,19 @@ function _ncmAgregarProducto(prodId) {
       nom: p.nom,
       un: p.un,
       cant: p.cantidadDisponible,
-      precio: p.precio,
+      precio: p.precio,              // neto: precio con el dto que se aplicó en el remito
+      precio_lista: p.precio_lista,
+      dto: p.dto,
+      iva: p.iva,
+      esPeso: p.esPeso,
       remito_origen_id: p.remitoOrigenId
     });
   }
-  
+
   _renderProductosNCMDisponibles(document.getElementById('ncm-pro-q')?.value || '');
   renderItemsNCM();
   actualizarTotalNCM();
 }
-
 // ─── POSICIONAR DROPDOWN ──────────────────────────────────────────────
 
 function posicionarDropdownNCM(inputId, listaId) {
@@ -3738,8 +4157,17 @@ async function emitirNCMovil() {
   if (!_ncmItems.length) { alert('Agregá al menos un producto a devolver'); return; }
   
   const c = _clientes.find(x => x.id == cid);
-  const total = _ncmItems.reduce((a, it) => a + it.precio * it.cant, 0);
+  const total = Math.round(_ncmItems.reduce((a, it) => a + it.precio * it.cant, 0) * 100) / 100;
   const motivo = document.getElementById('ncm-motivo').value || 'devolucion';
+  const remId = _ncmRemSel?.id || null;
+  // Control final: ningún renglón puede pasar de lo vendido menos lo ya devuelto.
+  if (_ncmRemSel) {
+    const prods = _ncProductosRemito(_ncmRemSel);
+    for (const it of _ncmItems) {
+      const p = prods.find(x => String(x.id) === String(it.id));
+      if (p && it.cant > p.queda + 1e-9) { alert(`${it.nom}: se pueden devolver como máximo ${fmtN(p.queda, 2)} ${it.un || ''}`); return; }
+    }
+  }
   
   const lineas = _ncmItems.slice(0, 5).map(it => `  • ${it.cant} ${it.un||'un'} — ${it.nom}`);
   if (_ncmItems.length > 5) lineas.push(`  • ... y ${_ncmItems.length - 5} más`);
@@ -3754,16 +4182,22 @@ async function emitirNCMovil() {
     importe: total,
     items: _ncmItems,
     observaciones: '',
-    remito_id: null,
+    remito_id: remId,
     vendedor: usuarioActual?.nombre || '',
     carga_id: _cargaActivaHoy?.id || null
   }).select().single();
-  
+
   if (error) { alert('Error al emitir nota de crédito: ' + error.message); return; }
-  
-  // Descontar saldo del cliente
+
+  // Saldo del cliente: sin tope en 0. Si el remito ya estaba cobrado, la
+  // devolución queda como saldo a favor del cliente.
   if (c) {
-    await sb.from('clientes').update({ saldo: Math.max(0, (c.saldo || 0) - total) }).eq('id', c.id);
+    await sb.from('clientes').update({ saldo: Math.round(((c.saldo || 0) - total) * 100) / 100 }).eq('id', c.id);
+  }
+  // Remito: baja lo que queda por cobrar de ese remito.
+  if (_ncmRemSel) {
+    const nuevoSaldo = Math.max(0, Math.round((_ncSaldoRem(_ncmRemSel) - total) * 100) / 100);
+    await sb.from('remitos').update({ saldo_pendiente: nuevoSaldo, cobrado: nuevoSaldo <= 0 }).eq('id', _ncmRemSel.id);
   }
   
   // Devolver stock

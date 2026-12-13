@@ -20,3 +20,22 @@ node pruebas/teclado/prueba_teclado.mjs
 
 Correrla después de cualquier cambio en `js/teclado.js`, en los formularios de
 carga o en el manejo de teclas de una pantalla.
+
+## Devoluciones (nota de crédito) y carga con teclado (`teclado/prueba_devoluciones.mjs`)
+
+```
+node pruebas/teclado/prueba_devoluciones.mjs
+```
+
+- Arma en memoria un remito de prueba: producto vendido a $100 con 10% de
+  descuento hace 20 días, con precio actual $120. La devolución tiene que
+  salir a **$90**.
+- Prueba los dos caminos (desde la factura y sin factura), el tope de lo
+  vendido menos lo ya devuelto, la búsqueda por N° de rendición / carga, la
+  entrada desde Rendición y Cobranza, el scroll de la ventana y la celu.
+- También prueba la carga con teclado de Nuevo pedido, Cobranza y Remito
+  rápido (listas de nombres con ↑ ↓ Enter).
+- Llega hasta el cartel de grabar (F10) pero **no graba nada**.
+
+Correrla después de tocar Nota de crédito, Registrar devolución (celu) o los
+formularios de carga.
