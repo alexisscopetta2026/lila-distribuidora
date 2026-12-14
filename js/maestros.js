@@ -508,8 +508,9 @@ function renderProductos(){
   const prov=document.getElementById('pro-prov')?.value||'';
   const activoFiltro=document.getElementById('pro-activo')?.value||'activos';
   
-  let data=_productos.filter(p=>{
-    const okQ=!q||(p.nombre||'').toLowerCase().includes(q)||(p.codigo||'').toString().includes(q)||(p.proveedor_nom||'').toLowerCase().includes(q);
+  // Búsqueda compartida (app.js): código exacto → empieza con → nombre → proveedor.
+  let data=(q?buscarEnt(_productos,q,{extra:['proveedor_nom']}):_productos).filter(p=>{
+    const okQ=true;
     const okC=!cat||(p.rubro||'').toLowerCase().trim()===cat.toLowerCase().trim();
     const okSC=!subcat||(p.linea||'').toLowerCase().trim()===subcat.toLowerCase().trim();
     const okP=!prov||(p.proveedor_nom||'')===prov;
@@ -559,8 +560,8 @@ function _getProductosFiltrados(){
   const subcat=document.getElementById('pro-subcat')?.value||'';
   const prov=document.getElementById('pro-prov')?.value||'';
   const activoFiltro=document.getElementById('pro-activo')?.value||'activos';
-  return _productos.filter(p=>{
-    const okQ=!q||(p.nombre||'').toLowerCase().includes(q)||(p.codigo||'').toString().includes(q)||(p.proveedor_nom||'').toLowerCase().includes(q);
+  return (q?buscarEnt(_productos,q,{extra:['proveedor_nom']}):_productos).filter(p=>{
+    const okQ=true;
     const okC=!cat||(p.rubro||'')===cat;
     const okSC=!subcat||(p.linea||'')===subcat;
     const okPr=!prov||(p.proveedor_nom||'')===prov;
@@ -789,7 +790,7 @@ function dropProNombreModal(){
   if(q.length<2){drop.style.display='none';return;}
   const m=_productos.filter(p=>String(p.id)!==String(editId)&&(p.nombre||'').toLowerCase().includes(q)).slice(0,8);
   drop.innerHTML=m.length?m.map(p=>`<div onmousedown="editarProducto(${p.id})">
-      <strong>${esc(p.nombre)}</strong> <span style="color:var(--txt2);font-size:11px">Cód: ${p.codigo||p.id} · Stock: ${p.stock||0}</span>
+      <strong>${esc(p.nombre)}</strong> <span style="color:var(--txt2);font-size:11px">Cód: ${esc(codEnt(p)||'s/c')} · Stock: ${p.stock||0}</span>
     </div>`).join(''):'<div style="color:var(--txt2)">Sin coincidencias</div>';
   drop.style.display='block';
 }

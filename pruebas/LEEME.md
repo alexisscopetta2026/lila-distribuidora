@@ -49,6 +49,9 @@ node pruebas/teclado/prueba_busqueda.mjs
 - Caso real de la base: clientes cuyo **código** es el **id** de otro
   (AGUILERA ROMINA código 508 / AGOSTINI FRANCO id 508; BIG BURGER código
   372 / PAZ DANIELA id 372). Un número tiene que buscar **solo por código**.
+- Lo mismo en productos (código 100 = PAPAS AMERICANO X 600 / id 100 =
+  CRESPON VACIO NAHUEL, código 503), y códigos con guion o letras ("20-1",
+  "AB-3") en Remito rápido, Nuevo pedido, NC, F2, F3 y el maestro.
 - Prueba código + Enter en Remito rápido, Nuevo pedido, NC, ND, Cobranza,
   Comprobante de compra y Pago a proveedor; los buscadores F2 y F3 (orden:
   código exacto → empieza con → nombre → teléfono); los maestros, Cuentas

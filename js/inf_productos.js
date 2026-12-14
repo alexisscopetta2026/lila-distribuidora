@@ -173,19 +173,10 @@ function ipRender(){
     if(!a.ult || l.fecha>a.ult) a.ult=l.fecha;
   });
 
-  // Mismo criterio que usa el resto de la app (renderClientes, cobmBuscarPorCod):
-  //   · Número puro ("10", "500") → match EXACTO de código, para que "10" no
-  //     traiga 110, 210, 1010, etc. por substring.
-  //   · Con letras o mixto → contains sobre nombre y código (como antes).
-  const esNumeroPuro = /^\d+$/.test(q);
-  const rows=_productos.filter(p=>{
+  // Búsqueda compartida (buscarEnt en app.js): solo por código (acepta "20-1"),
+  // nunca por id; código exacto → empieza con → nombre.
+  const rows=(q?buscarEnt(_productos,q):_productos).filter(p=>{
     if(p.activo===false) return false;
-    if(q){
-      const okQ = esNumeroPuro
-        ? String(p.codigo||'').trim() === q
-        : ((p.nombre||'').toLowerCase().includes(q) || String(p.codigo||'').includes(q));
-      if(!okQ) return false;
-    }
     if(cat && _ipNormCat(p.rubro)!==_ipNormCat(cat)) return false;
     if(prov && (p.proveedor_nom||'')!==prov) return false;
     return true;

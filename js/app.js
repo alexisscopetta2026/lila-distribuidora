@@ -740,8 +740,12 @@ function pag(elId,total,cur,fn){
   el.innerHTML=h;
 }
 
-// ─── BÚSQUEDA COMPARTIDA DE CLIENTES Y PROVEEDORES ───
+// ─── BÚSQUEDA COMPARTIDA DE CLIENTES, PROVEEDORES Y PRODUCTOS ───
 // Una sola regla en todo el sistema. Los códigos son los mismos de FoxPro.
+// En productos el código puede tener letras o guion ("20-1"): se compara
+// como texto, sin importar mayúsculas; si es solo números, "046" = "46".
+// También en productos hay códigos que son el id de otro (código 100 =
+// PAPAS AMERICANO X 600; id 100 = CRESPON VACIO NAHUEL, código 503).
 //   · Un número busca SOLO por la columna "codigo", NUNCA por el id interno
 //     de la base: hay más de 100 clientes cuyo código es el id de otro
 //     (AGUILERA ROMINA tiene código 508 y AGOSTINI FRANCO tiene id 508).
@@ -1722,10 +1726,7 @@ function f3Buscar(){
   
   // Productos
   if(_f3Tab === 'todo' || _f3Tab === 'productos'){
-    const pros = (_productos||[]).filter(p=>
-      (p.nombre||'').toLowerCase().includes(q) || 
-      String(p.codigo||'').includes(q)
-    ).slice(0,8);
+    const pros = buscarEnt(_productos, q, {extra:['rubro']}).slice(0,8);
     if(pros.length){
       html += '<div style="font-size:11px;font-weight:600;color:var(--txt2);padding:4px 8px;text-transform:uppercase;margin-top:4px">Productos</div>';
       pros.forEach(p=>{
@@ -1806,7 +1807,7 @@ function f3Seleccionar(tipo, id){
     setTimeout(()=>{
       const q = document.getElementById('pro-q');
       const p = (_productos||[]).find(x=>x.id===id);
-      if(q && p){ q.value=p.nombre; renderProductos(); }
+      if(q && p){ q.value=codEnt(p)||p.nombre; renderProductos(); }
     },300);
   } else if(tipo==='remito'){
     go('remitos');
@@ -1898,7 +1899,7 @@ function _verDetalleDesdeInput(el){
   }
   // PRODUCTO por código exacto (rr-cod, np-cod, etc.)
   if(/\bcod\b/.test(fid)&&!/cli|prov|rem/.test(fid)){
-    const p=_productos.find(x=>String(x.codigo)===val);
+    const p=entPorCodigo(_productos,val);
     if(p){_popupDetalleProducto(p);return;}
   }
   // PRODUCTO por campo de búsqueda (rr-pro-q, np-pro-q, etc.)

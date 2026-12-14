@@ -789,8 +789,8 @@ function renderConteo(){
     rubros.forEach(r=>{const o=document.createElement('option');o.value=r;o.textContent=r;selRubro.appendChild(o);});
   }
   
-  let data=_productos.filter(p=>{
-    const okQ=!q||(p.nombre||'').toLowerCase().includes(q)||(p.codigo||'').toString().includes(q);
+  let data=(q?buscarEnt(_productos,q):_productos).filter(p=>{   // búsqueda compartida (app.js)
+    const okQ=true;
     const okC=!cat||(p.rubro||'').toUpperCase()===cat;
     const okRubro=!rubro||(p.rubro||'')===rubro;;
     const okP=!prov||(p.proveedor_nom||'')===prov;

@@ -1329,7 +1329,7 @@ function editarComprobante(id) {
       if (prod && sel) {
         sel.value = prod.id;
         last.dataset.prodId = prod.id;
-        if (cod) cod.value = prod.codigo || prod.id || '';
+        if (cod) cod.value = codEnt(prod);
         sel.dispatchEvent(new Event('change'));
       } else if (sel) {
         // Producto no encontrado, agregar opción temporal
@@ -1624,6 +1624,12 @@ function _caCodKeydown(e){
   if(e.key==='F2'){e.preventDefault();abrirBuscadorPro('ca');return;}
   const drop=document.getElementById('ca-pro-drop');
   const items=drop?.querySelectorAll('.drop-item');
+  // Enter sin marcar nada en la lista: código exacto (ej. "20-1") o el primero.
+  if(e.key==='Enter'&&items&&items.length&&drop.style.display!=='none'&&!drop.querySelector('.drop-item.active')){
+    e.preventDefault();
+    if(entPorCodigo(_productos,e.target.value))buscarCodigoCA();else items[0].dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));
+    return;
+  }
   if(items&&items.length&&drop.style.display!=='none'&&(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Enter'||e.key==='Escape')){
     navDropProCA(e); return;
   }
@@ -1636,7 +1642,7 @@ function _caCodKeydown(e){
 function buscarCodigoCA(){
   const cod=(document.getElementById('ca-cod')?.value||'').trim();
   if(!cod)return;
-  const prod=_productos.find(p=>String(p.codigo).trim()===cod);
+  const prod=entPorCodigo(_productos,cod);   // solo por código (acepta letras y guion)
   if(prod){ selProCA(prod.id); }
   else{ const el=document.getElementById('ca-cod'); if(el)el.style.borderColor='var(--D)'; }
 }
@@ -1647,11 +1653,11 @@ function dropProCA(){
   if(!drop)return;
   if(!val){drop.style.display='none';return;}
   if(/^[0-9]+$/.test(val)){drop.style.display='none';return;} // solo dígitos = código exacto
-  const q=val.toLowerCase();
-  const m=_productos.filter(p=>(p.nombre||'').toLowerCase().includes(q));
+  // Con letras o guion: códigos como "20-1" (exacto primero) y después nombres.
+  const m=buscarEnt(_productos,val);
   drop.innerHTML=m.length?m.map(p=>`<div class="drop-item" onmousedown="selProCA(${p.id})" style="padding:9px 12px">
-      <div style="font-weight:600;font-size:14px">${esc(p.nombre)}</div>
-      <div style="font-size:12px;color:var(--txt2);margin-top:2px">Cód: ${p.codigo||p.id} · Unidad: ${p.unidad||'—'} · Costo actual: ${fmt(p.costo||0)}</div>
+      <div style="font-weight:600;font-size:14px">${codTag(p)}${esc(p.nombre)}</div>
+      <div style="font-size:12px;color:var(--txt2);margin-top:2px">Unidad: ${p.unidad||'—'} · Costo actual: ${fmt(p.costo||0)}</div>
     </div>`).join(''):'<div style="padding:8px;color:var(--txt2);font-size:12px">Sin resultados</div>';
   drop.style.display='block';
 }
@@ -1681,7 +1687,7 @@ function navDropProCA(e){
 function selProCA(id){
   _caProTemp=_productos.find(x=>x.id===id); if(!_caProTemp)return;
   const drop=document.getElementById('ca-pro-drop'); if(drop)drop.style.display='none';
-  _caStagingVals.cod=String(_caProTemp.codigo||_caProTemp.id);
+  _caStagingVals.cod=codEnt(_caProTemp);
   if(!_caStagingVals.cant)_caStagingVals.cant='1';
   renderItemsCA();
   setTimeout(()=>{const f=document.getElementById('ca-cant');if(f){f.focus();f.select();}},80);
@@ -2580,7 +2586,7 @@ function agregarItemCostoComp(){
     const prod = _productos.find(p => p.id == this.value);
     const codInput = this.closest('.comp-costo-row').querySelector('.comp-costo-cod');
     if (prod && codInput) {
-      codInput.value = prod.codigo || prod.id || '';
+      codInput.value = codEnt(prod);
     } else if (codInput) {
       codInput.value = '';
     }
@@ -2607,7 +2613,7 @@ function buscarProductoPorCodigoComp(row) {
   }
   
   // Buscar SOLO por código real 
-  const prod = _productos.find(p => String(p.codigo).trim() === cod);
+  const prod = entPorCodigo(_productos, cod);   // acepta letras y guion (20-1)
   
   if (prod) {
     sel.value = prod.id;

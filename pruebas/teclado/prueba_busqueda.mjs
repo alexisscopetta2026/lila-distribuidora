@@ -41,6 +41,17 @@ const DATOS = `(()=>{
     {id:8001, codigo:'15', nombre:'PROVEEDOR QUINCE', cuit:'30111111111'},
     {id:15,   codigo:'33', nombre:'OTRO PROVEEDOR', cuit:'30222222222'},
   ];
+  // Productos: también hay códigos que son el id de otro, y códigos con guion o letras.
+  const pro=[
+    {id:9100, codigo:'100',  nombre:'PAPAS AMERICANO X 600'},
+    {id:100,  codigo:'503',  nombre:'CRESPON VACIO NAHUEL'},
+    {id:9101, codigo:'20-1', nombre:'AJO GRANULADO'},
+    {id:9102, codigo:'20',   nombre:'ACEITE GIRASOL 20'},
+    {id:9103, codigo:'AB-3', nombre:'BOLSA CAMISETA'},
+    {id:9104, codigo:'1000', nombre:'HARINA 000'},
+  ];
+  const prids=new Set(pro.map(p=>p.id));
+  _productos=_productos.filter(p=>!prids.has(p.id)).concat(pro.map(p=>({precio:100,costo:50,unidad:'un',iva:21,stock:10,activo:true,...p})));
   const pids=new Set(prov.map(p=>p.id));
   _proveedores=(_proveedores||[]).filter(p=>!pids.has(p.id)).concat(prov);
   _remitos=(_remitos||[]).filter(r=>r.id<500||r.id>600);
@@ -80,6 +91,62 @@ try {
     ver(r.indexOf('ALMACEN TELEFONO') > 1, `"46": el teléfono queda último y el id 46 no cuenta (ALMACEN TELEFONO en el lugar ${r.indexOf('ALMACEN TELEFONO') + 1})`); }
   ver(JSON.stringify(await ev(`buscarEnt(_clientes,'508').map(c=>c.nombre)`)) === '["AGUILERA ROMINA"]', '"508": solo AGUILERA ROMINA');
   ver((await ev(`buscarEnt(_clientes,'agui').map(c=>c.nombre)`))[0] === 'AGUILERA ROMINA', 'Con letras busca por nombre ("agui")');
+
+  console.log('\n── Productos: solo por código (puede tener letras o guion) ──');
+  // Caso real: código 100 = PAPAS AMERICANO X 600; id 100 = CRESPON VACIO NAHUEL (código 503).
+  const proNom = expr => ev(`(${expr})?.nombre||'(ninguno)'`);
+  ver(await proNom(`entPorCodigo(_productos,'100')`) === 'PAPAS AMERICANO X 600', 'Código 100 → PAPAS AMERICANO X 600 (no CRESPON VACIO NAHUEL, que tiene id 100)');
+  ver(await proNom(`entPorCodigo(_productos,'503')`) === 'CRESPON VACIO NAHUEL', 'Código 503 → CRESPON VACIO NAHUEL');
+  ver(await proNom(`entPorCodigo(_productos,'20-1')`) === 'AJO GRANULADO', 'Código con guion 20-1 → AJO GRANULADO');
+  ver(await proNom(`entPorCodigo(_productos,'20')`) === 'ACEITE GIRASOL 20', 'Código 20 → ACEITE GIRASOL 20 (no confunde con 20-1)');
+  ver(await proNom(`entPorCodigo(_productos,'ab-3')`) === 'BOLSA CAMISETA', 'Código con letras, en minúscula: ab-3 → BOLSA CAMISETA');
+  { const r = await ev(`buscarEnt(_productos,'100').map(p=>p.nombre)`);
+    ver(r[0] === 'PAPAS AMERICANO X 600' && r[1] === 'HARINA 000' && !r.includes('CRESPON VACIO NAHUEL'),
+      `"100": PAPAS primero, después el código 1000, y nunca CRESPON (${r.join(' · ')})`); }
+  { const r = await ev(`buscarEnt(_productos,'20').map(p=>p.nombre)`);
+    ver(r[0] === 'ACEITE GIRASOL 20' && r[1] === 'AJO GRANULADO', `"20": el código 20 exacto y después 20-1 (${r.slice(0, 2).join(' · ')})`); }
+
+  await reiniciar(); await ev(`go('remito-rapido'); selCliRR(9001)`); await sleep(300);
+  await porCodigo('rr-cod', '100');
+  ver(await proNom(`_rrProTemp`) === 'PAPAS AMERICANO X 600', `Remito rápido · producto 100 + Enter → ${await proNom('_rrProTemp')}`);
+  await ev(`limpiarRR(); selCliRR(9001)`); await sleep(300);
+  await porCodigo('rr-cod', '20-1');
+  ver(await proNom(`_rrProTemp`) === 'AJO GRANULADO', `Remito rápido · producto 20-1 + Enter → ${await proNom('_rrProTemp')}`);
+  ver(await valor('rr-cod') === '20-1', `Remito rápido · el casillero muestra el código 20-1 (${await valor('rr-cod')})`);
+  await ev(`limpiarRR(); selCliRR(9001)`); await sleep(300);
+  await porCodigo('rr-cod', '503');
+  ver(await proNom(`_rrProTemp`) === 'CRESPON VACIO NAHUEL', `Remito rápido · producto 503 + Enter → ${await proNom('_rrProTemp')}`);
+  await ev(`limpiarRR()`);
+
+  await reiniciar(); await ev(`go('pedidos'); abrirPedido(); selCli(9001)`); await sleep(400);
+  await porCodigo('np-cod', '100');
+  ver(await proNom(`_proTemp`) === 'PAPAS AMERICANO X 600', `Nuevo pedido · producto 100 + Enter → ${await proNom('_proTemp')}`);
+  await ev(`document.getElementById('np-cod').value=''`);
+  await porCodigo('np-cod', 'AB-3');
+  ver(await proNom(`_proTemp`) === 'BOLSA CAMISETA', `Nuevo pedido · producto AB-3 + Enter → ${await proNom('_proTemp')}`);
+
+  await reiniciar(); await ev(`go('nc'); abrirNC(); selCliNC(9001); ncSetModo('producto')`); await sleep(400);
+  await ev(`document.getElementById('nc-cod').value='100'; buscarPorCodigoNC()`); await sleep(200);
+  ver(await proNom(`_ncProTemp`) === 'PAPAS AMERICANO X 600', `Nota de crédito (sin factura) · producto 100 → ${await proNom('_ncProTemp')}`);
+
+  await reiniciar(); await ev(`go('remito-rapido'); selCliRR(9001)`); await sleep(300);
+  await enfocar('rr-cod'); await b.tecla('F2'); await sleep(300); await escribir('100'); await sleep(150);
+  { const items = await ev(`[...document.querySelectorAll('#busq-pro-list div[onmousedown]')].map(d=>d.textContent.replace(/\\s+/g,' ').trim())`);
+    ver(/^100\s*PAPAS/.test(items[0] || '') && !items.some(x => /CRESPON/.test(x)), `F2 productos · "100" → PAPAS primero con su código, sin CRESPON (${items[0] || 'nada'})`); }
+  await b.tecla('Escape'); await sleep(150); await ev(`limpiarRR()`);
+
+  await reiniciar(); await ev(`f3Abrir()`); await sleep(200); await escribir('100'); await sleep(200);
+  { const items = await ev(`[...document.querySelectorAll('.f3-item[data-type="producto"]')].map(d=>d.textContent.replace(/\\s+/g,' ').trim())`);
+    ver(/PAPAS/.test(items[0] || '') && !items.some(x => /CRESPON/.test(x)), `F3 · "100" → PAPAS primero, sin CRESPON (${items.length} producto/s)`); }
+  await ev(`f3Cerrar()`);
+
+  await ev(`document.getElementById('pro-q').value='100'; renderProductos()`);
+  { const f = await ev(`[...document.querySelectorAll('#pro-tbody tr')].map(r=>r.textContent.replace(/\\s+/g,' ').trim())`);
+    ver(/PAPAS/.test(f[0] || '') && !f.some(x => /CRESPON/.test(x)), `Maestro de productos · "100" → PAPAS primero, sin CRESPON (${f.length} fila/s)`); }
+  await ev(`document.getElementById('pro-q').value='20-1'; renderProductos()`);
+  { const f = await ev(`[...document.querySelectorAll('#pro-tbody tr')].map(r=>r.textContent.replace(/\\s+/g,' ').trim())`);
+    ver(f.length === 1 && /AJO GRANULADO/.test(f[0]), `Maestro de productos · "20-1" → AJO GRANULADO (${f.length} fila/s)`); }
+  await ev(`document.getElementById('pro-q').value=''; renderProductos()`);
 
   console.log('\n── Código + Enter en cada pantalla de carga ──');
   await reiniciar(); await ev(`go('remito-rapido')`); await sleep(300);

@@ -230,13 +230,13 @@ function dropPro(){
   const q=(document.getElementById('np-pro-q').value||'').toLowerCase();
   const drop=document.getElementById('np-pro-drop');
   if(q.length<1){drop.style.display='none';_proTemp=null;return;}
-  const m=_productos.filter(p=>p.activo!==false&&((p.nombre||'').toLowerCase().includes(q)||(p.codigo||'').toString().includes(q)));
+  const m=buscarEnt(_productos.filter(p=>p.activo!==false),q);
   drop.innerHTML=m.map(p=>{
     const stock=p.stock||0;
     const stockColor=stock<=0?'color:#C00000;font-weight:600':stock<=5?'color:#C55A11;font-weight:600':'color:var(--txt2)';
     const stockIcon=stock<=0?'❌ Sin stock':stock<=5?'⚠️ Stock bajo: '+stock:stock+' '+( p.unidad||'');
     return `<div class="drop-item" onmousedown="selPro(${p.id})">
-      <div style="font-weight:600">${esc(p.nombre)}</div>
+      <div style="font-weight:600">${codTag(p)}${esc(p.nombre)}</div>
       <div style="display:flex;gap:8px;font-size:11px;margin-top:2px">
         <span style="color:var(--PD);font-weight:600">${fmt(p.precio)}</span>
         <span style="${stockColor}">${stockIcon}</span>
@@ -250,7 +250,7 @@ function selPro(id){
   _proTemp=_productos.find(x=>x.id===id);if(!_proTemp)return;
   document.getElementById('np-pro-q').value=_proTemp.nombre;
   document.getElementById('np-pro-drop').style.display='none';
-  const cp=document.getElementById('np-cod');if(cp){cp.value=_proTemp.codigo||_proTemp.id;cp.style.borderColor='var(--P)';}
+  const cp=document.getElementById('np-cod');if(cp){cp.value=codEnt(_proTemp);cp.style.borderColor='var(--P)';}
   document.getElementById('np-precio').value=_proTemp.precio||0;
   const cid=document.getElementById('np-cli-id').value;
   const c=cid?_clientes.find(x=>x.id==cid):null;
@@ -575,16 +575,13 @@ function filtrarBusqPro(){
   const m=_getModalMap()[pfx];if(!m)return;
   const q=(document.getElementById('busq-pro-q')?.value||'').toLowerCase();
   const lista=document.getElementById('busq-pro-list');if(!lista)return;
-  const res=_productos.filter(p=>
-    !q||
-    (p.nombre||'').toLowerCase().includes(q)||
-    String(p.codigo||'').includes(q)
-  );
+  // Búsqueda compartida (app.js): código exacto → empieza con → nombre. Nunca por id.
+  const res=q?buscarEnt(_productos,q):[..._productos].sort((a,b)=>(a.nombre||'').localeCompare(b.nombre||'','es'));
   lista.innerHTML=res.length?res.map(p=>`
     <div onmousedown="selProDesdeBuscador('${pfx}',${p.id})"
       style="padding:8px 10px;border-bottom:0.5px solid var(--brd);cursor:pointer;border-radius:6px"
       onmouseover="this.style.background='var(--bg2)'" onmouseout="this.style.background=''">
-      <div style="font-weight:600">${esc(p.nombre)} <span style="color:var(--txt2);font-size:11px">Cód: ${p.codigo||p.id}</span></div>
+      <div style="font-weight:600">${codTag(p)}${esc(p.nombre)}</div>
       <div style="font-size:11px;color:var(--txt2)">${fmt(p.precio)} · ${p.unidad||''} · Stock: ${p.stock||0}</div>
     </div>`).join(''):'<div style="padding:12px;color:var(--txt2);font-size:12px">Sin resultados</div>';
 }
@@ -618,7 +615,7 @@ function buscarCodPro(pfx){
   const cod=(document.getElementById(m.codPro)?.value||'').trim();
   const el=document.getElementById(m.codPro);
   if(!cod){if(el)el.style.borderColor='';return;}
-  const p=_productos.find(x=>String(x.codigo||'').trim()===cod||String(x.id).trim()===cod);
+  const p=entPorCodigo(_productos,cod);   // SOLO por código (puede tener letras o guion: 20-1), nunca por id
   if(p){
     m.selPro(p.id);
     if(el)el.style.borderColor='var(--P)';
@@ -732,7 +729,7 @@ function cargarItemsDePedido(pedId){
 function buscarPorCodigoRR(){
   const cod=(document.getElementById('rr-cod').value||'').trim();
   if(!cod)return;
-  const prod=_productos.find(p=>String(p.codigo).trim()===cod);
+  const prod=entPorCodigo(_productos,cod);   // solo por código (acepta letras y guion)
   if(prod){
     selProRR(prod.id);
   } else {
@@ -766,6 +763,13 @@ function _rrCodKeydown(e){
   if(e.key==='F2'){e.preventDefault();abrirBuscadorPro('rr');return;}
   const drop=document.getElementById('rr-pro-drop');
   const items=drop?.querySelectorAll('.drop-item');
+  // Enter sin marcar nada en la lista: si lo escrito es un código exacto
+  // (ej. "20-1"), ese producto; si no, el primero de la lista.
+  if(e.key==='Enter'&&items&&items.length&&drop.style.display!=='none'&&!drop.querySelector('.drop-item.active')){
+    e.preventDefault();
+    if(entPorCodigo(_productos,e.target.value))buscarPorCodigoRR();else items[0].onmousedown?.();
+    return;
+  }
   if(items&&items.length&&drop.style.display!=='none'&&(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Enter'||e.key==='Escape')){
     navDropProRR(e);
     return;
@@ -783,14 +787,14 @@ function dropProRR(){
   if(!val){drop.style.display='none';_rrProTemp=null;return;}
   // Solo dígitos: es búsqueda por código exacto (Enter/Tab la resuelve), no autocompletar por nombre
   if(/^[0-9]+$/.test(val)){drop.style.display='none';return;}
-  const q=val.toLowerCase();
-  const m=_productos.filter(p=>p.activo!==false&&(p.nombre||'').toLowerCase().includes(q));
+  // Con letras o guion: códigos como "20-1" (exacto primero) y después nombres.
+  const m=buscarEnt(_productos.filter(p=>p.activo!==false),val);
   drop.innerHTML=m.length?m.map(p=>{
     const stock=p.stock||0;
     const stockColor=stock<=0?'color:#C00000;font-weight:600':stock<=5?'color:#C55A11;font-weight:600':'color:var(--txt2)';
     const stockIcon=stock<=0?'❌ Sin stock':stock<=5?'⚠️ Bajo: '+stock:stock+' '+(p.unidad||'');
     return `<div class="drop-item" onmousedown="selProRR(${p.id})" style="padding:9px 12px">
-      <div style="font-weight:600;font-size:14px">${esc(p.nombre)}</div>
+      <div style="font-weight:600;font-size:14px">${codTag(p)}${esc(p.nombre)}</div>
       <div style="display:flex;gap:8px;font-size:12px;margin-top:3px">
         <span style="color:var(--PD);font-weight:600">${fmt(p.precio)}</span>
         <span style="${stockColor}">${stockIcon}</span>
@@ -805,7 +809,7 @@ function dropProRR(){
 function selProRR(id){
   _rrProTemp=_productos.find(x=>x.id===id);if(!_rrProTemp)return;
   const drop=document.getElementById('rr-pro-drop');if(drop)drop.style.display='none';
-  _rrStagingVals.cod=String(_rrProTemp.codigo||_rrProTemp.id);
+  _rrStagingVals.cod=codEnt(_rrProTemp);
   const listaId=_rrStagingVals.lista?parseInt(_rrStagingVals.lista):null;
   const precioLista=listaId?getPrecioLista(_rrProTemp.id,listaId):null;
   _rrStagingVals.precio=String(precioLista!=null?precioLista:(_rrProTemp.precio||0));
@@ -1755,7 +1759,7 @@ function _ncAgregarYSeguir(){
 function buscarPorCodigoNC(){
   const cod=(_ncEl('nc-cod').value||'').trim();
   if(!cod)return;
-  const prod=_productos.find(p=>String(p.codigo).trim()===cod);
+  const prod=entPorCodigo(_productos,cod);   // solo por código (acepta letras y guion)
   if(prod){
     selProNC(prod.id);
     _ncEl('nc-cod').style.borderColor='var(--P)';
@@ -1768,8 +1772,8 @@ function dropProNC(){
   const q=(_ncEl('nc-pro-q').value||'').toLowerCase();
   const drop=_ncEl('nc-pro-drop');
   if(q.length<1){drop.style.display='none';_ncProTemp=null;return;}
-  const m=_productos.filter(p=>(p.nombre||'').toLowerCase().includes(q)||(p.codigo||'').toString().includes(q));
-  drop.innerHTML=m.map(p=>`<div onmousedown="selProNC(${p.id})"><strong>${esc(p.nombre)}</strong> <span style="color:var(--txt2);font-size:11px">${fmt(p.precio)} · stock:${p.stock||0} ${p.unidad||''}</span></div>`).join('');
+  const m=buscarEnt(_productos,q);
+  drop.innerHTML=m.map(p=>`<div onmousedown="selProNC(${p.id})">${codTag(p)}<strong>${esc(p.nombre)}</strong> <span style="color:var(--txt2);font-size:11px">${fmt(p.precio)} · stock:${p.stock||0} ${p.unidad||''}</span></div>`).join('');
   drop.style.display=m.length?'block':'none';
 }
 // Últimos precios COBRADOS (netos de descuento) de ese producto a ese cliente.
@@ -1794,7 +1798,7 @@ function selProNC(id){
   _ncProTemp=_productos.find(x=>x.id===id);if(!_ncProTemp)return;
   _ncEl('nc-pro-q').value=_ncProTemp.nombre;
   _ncEl('nc-pro-drop').style.display='none';
-  const cp=_ncEl('nc-cod');if(cp){cp.value=_ncProTemp.codigo||_ncProTemp.id;cp.style.borderColor='var(--P)';}
+  const cp=_ncEl('nc-cod');if(cp){cp.value=codEnt(_ncProTemp);cp.style.borderColor='var(--P)';}
   // Precio por defecto: el último que se le cobró a este cliente, neto de descuento.
   const cid=_ncCliId();
   const u=cid?_ncUltimoPrecio(cid,id):null;
@@ -2916,9 +2920,7 @@ function _pmRenderGrillaProductos(){
     return;
   }
 
-  const coincidencias = _productos.filter(p => p.activo !== false &&
-    ((p.nombre||'').toLowerCase().includes(q) || String(p.codigo||'').includes(q))
-  );
+  const coincidencias = buscarEnt(_productos.filter(p => p.activo !== false), q);
 
   if(!coincidencias.length){
     cont.innerHTML = '<div style="padding:30px 16px;text-align:center;color:var(--txt2);font-size:15px;">No hay productos que coincidan con la búsqueda</div>';
@@ -2933,7 +2935,7 @@ function _pmRenderGrillaProductos(){
       style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--brd);cursor:pointer;background:${enCarrito?'var(--PL)':'#fff'}">
       <div style="flex:1;min-width:0;">
         <div style="font-size:15px;font-weight:${enCarrito?'700':'500'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.nombre)}</div>
-        <div style="font-size:11px;color:var(--txt2);">${esc(p.proveedor_nom||'')} · Cód: ${esc(String(p.codigo||p.id))}</div>
+        <div style="font-size:11px;color:var(--txt2);">${esc(p.proveedor_nom||'')} · Cód: ${esc(codEnt(p)||'s/c')}</div>
         <div style="font-size:12px;color:${si.color};font-weight:${si.peso};">${si.txt}</div>
         ${enCarrito?`<div style="font-size:11px;color:var(--P);font-weight:600;">✓ ${enCarrito.cant} ${p.unidad||''} en pedido</div>`:''}
       </div>
@@ -3458,11 +3460,7 @@ function filtrarAgregarMovil(){
   if (!q) { drop.style.display = 'none'; drop.innerHTML = ''; return; }
 
   const todos = _productos.filter(p => p.activo !== false);
-  const res = todos.filter(p =>
-    (p.nombre || '').toLowerCase().includes(q) ||
-    (p.codigo || '').toString().includes(q) ||
-    (p.linea || '').toLowerCase().includes(q)
-  );
+  const res = buscarEnt(todos, q, {extra:['linea']});
 
   if (!res.length) { drop.style.display = 'none'; drop.innerHTML = ''; return; }
 
@@ -3956,11 +3954,7 @@ function buscarProductoNCM() {
     return;
   }
   
-  const res = _productos.filter(p => 
-    p.activo !== false &&
-    ((p.nombre || '').toLowerCase().includes(q) || 
-     String(p.codigo || p.id).includes(q))
-  ).slice(0, 12);
+  const res = buscarEnt(_productos.filter(p => p.activo !== false), q).slice(0, 12);
   
   if (!res.length) {
     lista.style.display = 'block';
@@ -3992,7 +3986,7 @@ function buscarProductoNCM() {
 function ncmBuscarProPorCod() {
   const cod = document.getElementById('ncm-pro-cod').value.trim();
   if (!cod) return;
-  const p = _productos.find(x => String(x.codigo || x.id) === cod);
+  const p = entPorCodigo(_productos, cod);   // solo por código, nunca por id
   if (p) {
     seleccionarProductoNCM(p.id);
     document.getElementById('ncm-pro-cod').style.borderColor = 'var(--P)';
@@ -4011,7 +4005,7 @@ function seleccionarProductoNCM(id) {
   
   _ncmProTemp = p;
   document.getElementById('ncm-pro-q').value = p.nombre;
-  document.getElementById('ncm-pro-cod').value = p.codigo || p.id || '';
+  document.getElementById('ncm-pro-cod').value = codEnt(p);
   document.getElementById('ncm-pro-lista').style.display = 'none';
   
   // Cargar precio automáticamente
@@ -4671,11 +4665,7 @@ function filtrarProductosMovil() {
   }
   
   // Buscar productos que coincidan
-  const coincidencias = _productos.filter(p => 
-    p.activo !== false &&
-    ((p.nombre || '').toLowerCase().includes(q) || 
-     String(p.codigo || '').includes(q))
-  );
+  const coincidencias = buscarEnt(_productos.filter(p => p.activo !== false), q);
   
   if (!coincidencias.length) {
     resultados.style.display = 'block';
@@ -4695,7 +4685,7 @@ function filtrarProductosMovil() {
         style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--brd);cursor:pointer;background:${enCarrito?'var(--PL)':'var(--bg)'};min-height:56px;">
         <div style="flex:1;min-width:0;">
           <div style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.nombre)}</div>
-          <div style="font-size:11px;color:var(--txt2);">${esc(p.proveedor_nom || '')} · Cód: ${p.codigo || p.id}</div>
+          <div style="font-size:11px;color:var(--txt2);">${esc(p.proveedor_nom || '')} · Cód: ${esc(codEnt(p) || 's/c')}</div>
           <div style="font-size:11px;color:${si.color};font-weight:${si.peso};">${si.txt}</div>
           ${enCarrito ? `<div style="font-size:11px;color:var(--P);font-weight:600;">✓ ${enCarrito.cant} en pedido</div>` : ''}
         </div>
