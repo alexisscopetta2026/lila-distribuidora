@@ -243,6 +243,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .drop-wrap{position:relative}
 .drop{position:absolute;top:100%;left:0;z-index:300;background:var(--bg);border:1px solid var(--brd);border-radius:8px;max-height:200px;overflow-y:auto;width:100%;box-shadow:0 4px 12px rgba(0,0,0,.1);display:none}
 .drop div{padding:8px 12px;cursor:pointer;font-size:13px;border-bottom:1px solid var(--brd)}
+/* Código de cliente/proveedor en las listas de búsqueda (codTag en app.js) */
+.ent-cod{display:inline-block;min-width:34px;margin-right:6px;padding:0 4px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--PD);text-align:right}
+.ent-cod.sin{color:var(--txt2);font-weight:400;font-size:11px}
 .drop div:last-child{border-bottom:none}
 .drop div:hover{background:var(--bg2)}
 
@@ -1249,12 +1252,16 @@ body.con-keybar .mbg{bottom:26px}
   <div class="sidebar-group" id="sg-ventas">
     <button class="sidebar-group-btn" onclick="toggleSidebar('ventas')">🛒 Ventas <span id="sc-ventas">▶</span></button>
     <div class="sidebar-items">
-      <button class="sidebar-item" onclick="go('pedidos')" data-p="pedidos">🛒 Pedidos</button>
+      <!-- Como en el Eternum: "Nuevo…" abre directo el formulario (cursor en el
+           código de cliente) y "Consultar…" la lista (cursor en el buscador). -->
+      <button class="sidebar-item" onclick="go('pedidos');abrirPedido()" data-p="pedidos">🛒 Nuevo pedido</button>
+      <button class="sidebar-item" onclick="go('pedidos')" data-p="pedidos">🔎 Consultar pedidos</button>
       <button class="sidebar-item movil-only" onclick="abrirPedidoMovil()" data-p="pedido-movil">📱 Pedido móvil</button>
       <button class="sidebar-item" onclick="go('carga')" data-p="carga">🚚 Cargas</button>
-      <button class="sidebar-item" onclick="go('remitos')" data-p="remitos">📄 Remitos</button>
       <button class="sidebar-item" onclick="go('remito-rapido')" data-p="remito-rapido">⚡ Remito rápido</button>
-      <button class="sidebar-item" onclick="go('nc')" data-p="nc">📋 Notas de crédito</button>
+      <button class="sidebar-item" onclick="go('remitos')" data-p="remitos">🔎 Consultar remitos</button>
+      <button class="sidebar-item" onclick="go('nc');abrirNC()" data-p="nc">📋 Nueva nota de crédito</button>
+      <button class="sidebar-item" onclick="go('nc')" data-p="nc">🔎 Consultar NC/ND</button>
       <button class="sidebar-item" onclick="go('cuentas')" data-p="cuentas">⚖️ Cuentas corrientes</button>
     </div>
   </div>
@@ -1277,6 +1284,7 @@ body.con-keybar .mbg{bottom:26px}
     <button class="sidebar-group-btn" onclick="toggleSidebar('tesoreria')">💰 Tesorería <span id="sc-tesoreria">▶</span></button>
     <div class="sidebar-items">
       <button class="sidebar-item" onclick="go('cobranza')" data-p="cobranza">💰 Cobranza</button>
+<button class="sidebar-item" onclick="_tesoTabActual='cobros';go('tesoreria')" data-p="tesoreria">🔎 Consultar cobros</button>
       <button class="sidebar-item" onclick="go('rendicion')" data-p="rendicion">💼 Rendición</button>
       <button class="sidebar-item" onclick="go('tesoreria')" data-p="tesoreria">🏦 Caja y bancos</button>
       <button class="sidebar-item" onclick="go('cheques')" data-p="cheques">📋 Cheques en cartera</button>
@@ -1484,7 +1492,8 @@ body.con-keybar .mbg{bottom:26px}
 
     <!-- Filtros -->
     <div class="tb" style="flex-shrink:0;">
-      <input id="ped-q" placeholder="Buscar cliente..." oninput="renderPedidos();resetNav('ped-lista')" onkeydown="navPedidos(event)" style="flex:0 0 400px; font-size:14px; padding:8px 10px;">
+      <input id="ped-q" placeholder="Cliente (código o nombre)..." oninput="renderPedidos();resetNav('ped-lista')" onkeydown="navPedidos(event)" style="flex:0 0 300px; font-size:14px; padding:8px 10px;">
+      <input id="ped-nro" placeholder="N° de pedido" inputmode="numeric" oninput="renderPedidos();resetNav('ped-lista')" onkeydown="navPedidos(event)" style="flex:0 0 120px; font-size:14px; padding:8px 10px;">
       <select id="ped-est" onchange="renderPedidos()" style="font-size:13px; padding:8px 10px;">
         <option value="">Todos</option>
         <option value="pendiente">Pendientes</option>
@@ -2049,7 +2058,8 @@ body.con-keybar .mbg{bottom:26px}
 
   <!-- BARRA DE FILTROS -->
   <div class="tb" style="flex-shrink:0; flex-wrap:wrap; gap:6px;">
-    <input id="rem-q" placeholder="🔍 Buscar por cliente, número o localidad..." oninput="renderRemitos();resetNav('rem-tbody')" onkeydown="navRemitos(event)" title="↑↓ navegar · Enter abrir · Esc volver" style="flex:1; min-width:180px; max-width:320px;">
+    <input id="rem-q" placeholder="🔍 Cliente (código o nombre)..." oninput="renderRemitos();resetNav('rem-tbody')" onkeydown="navRemitos(event)" title="↑↓ navegar · Enter abrir · Esc volver" style="flex:1; min-width:180px; max-width:280px;">
+    <input id="rem-nro" placeholder="N° de remito" inputmode="numeric" oninput="renderRemitos();resetNav('rem-tbody')" onkeydown="navRemitos(event)" title="↑↓ navegar · Enter abrir · Esc volver" style="flex:0 0 120px;">
     
     <select id="rem-est" onchange="renderRemitos()" style="flex:0 0 150px;">
       <option value="">Todos los estados</option>
@@ -2491,7 +2501,8 @@ body.con-keybar .mbg{bottom:26px}
             <option value="transf">Transferencia</option>
             <option value="cheque">Cheque</option>
           </select>
-          <input id="tco-q" placeholder="Buscar cliente..." oninput="renderTesCobros()" style="flex:1;min-width:100px" title="↑↓ navegar · Esc volver">
+          <input id="tco-q" placeholder="Cliente (código o nombre)..." oninput="renderTesCobros()" style="flex:1;min-width:100px" title="↑↓ navegar · Esc volver">
+          <input id="tco-nro" placeholder="N° de recibo" inputmode="numeric" oninput="renderTesCobros()" style="flex:0 0 110px" title="↑↓ navegar · Esc volver">
         </div>
         <div class="g4" id="tco-kpis" style="margin-bottom:12px"></div>
         <div class="tbl-wrap"><table class="tbl">
@@ -2518,8 +2529,13 @@ body.con-keybar .mbg{bottom:26px}
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
             <div class="fg" style="width:110px"><label style="font-size:10px">FECHA</label>
               <input type="date" id="pag-fecha" style="width:100%"></div>
-            <div class="fg" style="flex:2;min-width:150px"><label style="font-size:10px">PROVEEDOR</label>
-              <select id="pag-prov" style="width:100%"><option value="">Seleccionar...</option></select></div>
+            <div class="fg drop-wrap" style="flex:2;min-width:230px"><label style="font-size:10px">PROVEEDOR <span style="color:var(--txt2)">[código o nombre]</span></label>
+              <div style="display:flex;gap:4px">
+                <input id="pag-prov-cod" placeholder="Cód." autocomplete="off" style="width:64px;font-weight:600;text-align:center" onkeydown="_pagProvCodKey(event)">
+                <input id="pag-prov-q" placeholder="Nombre..." autocomplete="off" style="flex:1" oninput="dropProvPago()" onkeydown="_pagProvQKey(event)">
+              </div>
+              <input type="hidden" id="pag-prov">
+              <div class="drop" id="pag-prov-drop"></div></div>
             <div class="fg" style="width:130px"><label style="font-size:10px">IMPORTE ($)</label>
               <input type="number" id="pag-importe" min="0" placeholder="0" style="width:100%;font-size:16px;font-weight:700"></div>
             <div class="fg" style="width:140px"><label style="font-size:10px">FORMA DE PAGO</label>
@@ -2536,7 +2552,7 @@ body.con-keybar .mbg{bottom:26px}
         </div>
 
         <div class="tb">
-          <input id="pag-q" placeholder="Buscar proveedor..." oninput="renderTesPagos()" style="flex:1;min-width:120px">
+          <input id="pag-q" placeholder="Proveedor (código o nombre), CUIT o concepto..." oninput="renderTesPagos()" style="flex:1;min-width:120px">
           <select id="pag-f-forma" onchange="renderTesPagos()">
             <option value="">Todas las formas</option>
             <option value="efectivo">Efectivo</option>
@@ -2843,7 +2859,8 @@ body.con-keybar .mbg{bottom:26px}
     </div>
   </div>
   <div class="tb">
-    <input id="nc-q" placeholder="Buscar por cliente, motivo u observaciones..." oninput="renderNCs()">
+    <input id="nc-q" placeholder="Cliente (código o nombre)..." oninput="renderNCs()" style="flex:0 1 300px">
+    <input id="nc-nro" placeholder="N° de NC / ND" inputmode="numeric" oninput="renderNCs()" style="flex:0 0 130px">
   </div>
   <div class="tbl-wrap"><table class="tbl">
     <thead><tr><th>Nro</th><th>Fecha</th><th>Cliente</th><th>Motivo</th><th>Importe</th><th>Observaciones</th><th></th></tr></thead>
@@ -5174,7 +5191,7 @@ body.con-keybar .mbg{bottom:26px}
         <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;">
           <div class="fg" style="flex:2; min-width:180px;">
             <label style="font-size:12px; font-weight:600; color:var(--txt2);">Buscar cliente</label>
-            <input id="lp-cli-q" placeholder="Nombre..." oninput="lpRenderClientes()" style="width:100%; padding:8px 12px; border:1.5px solid var(--brd); border-radius:8px; font-size:14px; font-family:inherit;">
+            <input id="lp-cli-q" placeholder="Código o nombre..." oninput="lpRenderClientes()" style="width:100%; padding:8px 12px; border:1.5px solid var(--brd); border-radius:8px; font-size:14px; font-family:inherit;">
           </div>
           <div class="fg" style="flex:2; min-width:200px;">
             <label style="font-size:12px; font-weight:600; color:var(--txt2);">Filtrar por lista</label>
@@ -5686,21 +5703,21 @@ body.con-keybar .mbg{bottom:26px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="js/app.js?v=20261213-03"></script>
-<script src="js/maestros.js?v=20261213-03"></script>
-<script src="js/ventas.js?v=20261213-03"></script>
-<script src="js/tesoreria.js?v=20261213-03"></script>
-<script src="js/contabilidad.js?v=20261213-03"></script>
-<script src="js/informes.js?v=20261213-03"></script>
-<script src="js/inf_productos.js?v=20261213-03"></script>
-<script src="js/logistica.js?v=20261213-03"></script>
-<script src="js/movil_header_observer.js?v=20261213-03"></script>
-<script src="js/instalar_app.js?v=20261213-03"></script>
-<script src="js/informe_fondos.js?v=20261213-03"></script>
-<script src="js/foxpro.js?v=20261213-03"></script>
+<script src="js/app.js?v=20261213-04"></script>
+<script src="js/maestros.js?v=20261213-04"></script>
+<script src="js/ventas.js?v=20261213-04"></script>
+<script src="js/tesoreria.js?v=20261213-04"></script>
+<script src="js/contabilidad.js?v=20261213-04"></script>
+<script src="js/informes.js?v=20261213-04"></script>
+<script src="js/inf_productos.js?v=20261213-04"></script>
+<script src="js/logistica.js?v=20261213-04"></script>
+<script src="js/movil_header_observer.js?v=20261213-04"></script>
+<script src="js/instalar_app.js?v=20261213-04"></script>
+<script src="js/informe_fondos.js?v=20261213-04"></script>
+<script src="js/foxpro.js?v=20261213-04"></script>
 <!-- Barra de teclas de la compu (la llena js/teclado.js) -->
 <div id="keybar" aria-hidden="true"></div>
-<script src="js/teclado.js?v=20261213-03"></script>
+<script src="js/teclado.js?v=20261213-04"></script>
 
 <!-- ── Bottom sheet: edición de pedido móvil ── -->
 <div id="epm-backdrop"

@@ -1140,9 +1140,9 @@ function dropProvComp(){
   const q=(document.getElementById('comp-prov-q')?.value||'').toLowerCase();
   const drop=document.getElementById('comp-prov-drop');if(!drop)return;
   if(q.length<1){drop.style.display='none';return;}
-  const m=_proveedores.filter(p=>(p.nombre||'').toLowerCase().includes(q)).sort((a,b)=>(a.nombre||'').localeCompare(b.nombre||'','es'));
+  const m=buscarEnt(_proveedores,q);
   drop.innerHTML=m.map(p=>`<div style="padding:7px 10px;cursor:pointer;border-bottom:1px solid var(--brd);font-size:13px"
-    onmousedown="selProvComp(${p.id})"><strong>${esc(p.nombre)}</strong>
+    onmousedown="selProvComp(${p.id})">${codTag(p)}<strong>${esc(p.nombre)}</strong>
     ${p.cuit?'<span style="font-size:11px;color:var(--txt2);margin-left:6px">CUIT: '+p.cuit+'</span>':''}</div>`).join('');
   drop.style.display=m.length?'block':'none';
 }
@@ -1151,7 +1151,7 @@ function buscarCodProv(){
   const cod=(document.getElementById('comp-prov-cod')?.value||'').trim();
   const el=document.getElementById('comp-prov-cod');
   if(!cod){if(el)el.style.borderColor='';return;}
-  const p=_proveedores.find(x=>String(x.codigo||x.id).trim()===cod);
+  const p=entPorCodigo(_proveedores,cod);   // SOLO por código, nunca por id
   if(p){
     selProvComp(p.id);
     if(el)el.style.borderColor='var(--P)';
@@ -1210,17 +1210,16 @@ function filtrarBusqProv(){
   _busqProvIdx=-1;
   const q=(document.getElementById('busq-prov-q')?.value||'').toLowerCase();
   const lista=document.getElementById('busq-prov-list');if(!lista)return;
-  let res=_proveedores.filter(p=>
-    !q||(p.nombre||'').toLowerCase().includes(q)||String(p.cuit||'').includes(q)||String(p.codigo||p.id).includes(q)
-  ).map(p=>({...p,_saldo:_saldoProveedor(p.id)}));
+  // Con algo escrito, "A-Z" deja el orden de la búsqueda compartida (código exacto primero).
+  let res=(q?buscarEnt(_proveedores,q):[..._proveedores]).map(p=>({...p,_saldo:_saldoProveedor(p.id)}));
   if(_busqProvOrden==='saldo_desc') res=res.sort((a,b)=>b._saldo-a._saldo);
   else if(_busqProvOrden==='saldo_asc') res=res.sort((a,b)=>a._saldo-b._saldo);
-  else res=res.sort((a,b)=>(a.nombre||'').localeCompare(b.nombre||'','es'));
+  else if(!q) res=res.sort((a,b)=>(a.nombre||'').localeCompare(b.nombre||'','es'));
   lista.innerHTML=res.length?res.map(p=>`
     <div style="padding:10px 12px;cursor:pointer;border-bottom:1px solid var(--brd);display:flex;align-items:center;justify-content:space-between;gap:10px"
       onmousedown="selProvComp(${p.id});document.getElementById('modal-busq-prov').remove();setTimeout(()=>document.getElementById('comp-nro')?.focus(),50)">
       <div>
-        <div style="font-weight:600;font-size:13px">${esc(p.nombre)}</div>
+        <div style="font-weight:600;font-size:13px">${codTag(p)}${esc(p.nombre)}</div>
         ${p.cuit?'<div style="font-size:11px;color:var(--txt2)">CUIT: '+p.cuit+'</div>':''}
       </div>
       ${p._saldo?`<div style="font-size:12px;font-weight:700;color:var(--D);flex-shrink:0">${fmt(p._saldo)}</div>`:''}
@@ -1368,7 +1367,7 @@ function selProvComp(id){
     const p=_proveedores.find(x=>x.id===id||String(x.id)===String(id));
     if(p){
       const q=document.getElementById('comp-prov-q');if(q)q.value=p.nombre;
-      const cod=document.getElementById('comp-prov-cod');if(cod){cod.value=p.codigo||p.id||'';cod.style.borderColor='var(--P)';}
+      const cod=document.getElementById('comp-prov-cod');if(cod){cod.value=codEnt(p);cod.style.borderColor='var(--P)';}
       document.getElementById('comp-prov-drop').style.display='none';
     }
   }
@@ -2146,10 +2145,8 @@ function renderComprobantes(){
     let okCodProv = true;
     if(fCodProv){
       const prov = _proveedores.find(p => String(p.id) === String(c.proveedor_id));
-      // Mismo criterio que la tabla: usa codigo si existe, si no el id.
-      // Antes solo miraba codigo, y como casi ningún proveedor tiene codigo
-      // cargado, el filtro nunca matcheaba con lo que se ve en pantalla.
-      const cod = String(prov?.codigo || prov?.id || '').trim();
+      // SOLO el código (el de FoxPro), nunca el id interno: ver buscarEnt en app.js.
+      const cod = codEnt(prov);
       const f = fCodProv.trim();
       okCodProv = cod
         ? (/^\d+$/.test(f) ? cod === f : cod.includes(f))
@@ -2180,14 +2177,14 @@ function renderComprobantes(){
 
   const proveedoresMap = {};
   _proveedores.forEach(p => {
-    proveedoresMap[p.id] = p.codigo || p.id || '';
+    proveedoresMap[p.id] = codEnt(p);
   });
   
   const sl = data.slice((_compPg-1)*PP, _compPg*PP);
   const tbody = document.getElementById('comp-tbody');
   tbody.innerHTML = sl.length ? sl.map(c => {
     const proveedor = _proveedores.find(p => p.id === c.proveedor_id);
-    const codigoProveedor = proveedor?.codigo || proveedor?.id || '—';
+    const codigoProveedor = (codEnt(proveedor)||'—');
     
     let estado = c.estado;
     if(estado === 'pendiente' && c.fecha_vencimiento && c.fecha_vencimiento < hoy) estado = 'vencido';

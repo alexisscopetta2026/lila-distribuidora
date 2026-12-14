@@ -151,32 +151,10 @@ function renderClientes(){
   // NUEVO: Filtro de estado (activo/inactivo/todos)
   const fActivo = document.getElementById('cli-f-activo')?.value || 'activos';
   
-  let data=_clientes.filter(c=> {
-    // Filtro de búsqueda general con 2 modos:
-    //  · Número puro corto (≤6 dígitos) → código/id exactos. Sin matchear
-    //    teléfono/CUIT para evitar que "10" traiga el 102 o el 1100.
-    //  · Número puro largo (>6 dígitos) → también CUIT y teléfono (contiene,
-    //    sin guiones).
-    //  · Con letras o mixto → nombre, localidad, teléfono, CUIT.
-    const esNumeroPuro = /^\d+$/.test(q);
-    let okQ;
-    if(!q) okQ = true;
-    else if(esNumeroPuro && q.length <= 6){
-      okQ = String(c.codigo||'').trim()===q || String(c.id||'')===q;
-    } else if(esNumeroPuro){
-      const cuitNorm = String(c.cuit||'').replace(/\D/g,'');
-      const telNorm  = String(c.telefono||'').replace(/\D/g,'');
-      okQ = String(c.codigo||'').trim()===q
-         || String(c.id||'')===q
-         || cuitNorm.includes(q)
-         || telNorm.includes(q);
-    } else {
-      okQ = (c.nombre||'').toLowerCase().includes(q)
-         || (c.localidad||'').toLowerCase().includes(q)
-         || (c.telefono||'').toLowerCase().includes(q)
-         || (c.cuit||'').toLowerCase().includes(q);
-    }
-    
+  // Búsqueda general: la compartida (buscarEnt en app.js). Un número busca
+  // solo por código; con algo escrito la lista sale en ese orden.
+  let data=(q?buscarEnt(_clientes,q,{extra:['localidad']}):_clientes).filter(c=> {
+    const okQ = true;
     // Filtros de columna
     const okCols = matchFiltroCol(c.nombre,fNombre) &&
       matchFiltroCol(c.localidad,fLoc) &&
@@ -205,7 +183,7 @@ function renderClientes(){
     
     return `
     <tr style="${!activo ? 'opacity:0.7;' : ''}">
-      <td style="color:var(--txt2);font-size:12px;text-align:center;font-variant-numeric:tabular-nums">${c.codigo || c.id}</td>
+      <td style="color:var(--txt2);font-size:12px;text-align:center;font-variant-numeric:tabular-nums">${esc(codEnt(c)||'s/c')}</td>
       <td style="font-weight:600">${c.nombre}</td>
       <td>${c.localidad||'—'}</td>
       <td>${c.telefono||'—'}</td>
@@ -1050,7 +1028,7 @@ function lpRenderClientes(){
   const q=(document.getElementById('lp-cli-q')?.value||'').toLowerCase();
   const listaFil=document.getElementById('lp-cli-lista-fil')?.value||'';
   const el=document.getElementById('lp-cli-res');if(!el)return;
-  let clis=_clientes.filter(c=>!q||(c.nombre||'').toLowerCase().includes(q));
+  let clis=q?buscarEnt(_clientes,q):[..._clientes];
   if(listaFil)clis=clis.filter(c=>String(_clienteListaMap[c.id]||'')==listaFil);
   if(!clis.length){el.innerHTML='<div class="empty">Sin resultados</div>';return;}
   el.innerHTML=`<div class="tbl-wrap"><table style="width:100%;border-collapse:collapse;font-size:13px">
@@ -1061,7 +1039,7 @@ function lpRenderClientes(){
     <tbody>${clis.slice(0,100).map(c=>{
       const listaId=_clienteListaMap[c.id]||'';
       return `<tr style="border-bottom:0.5px solid var(--brd)">
-        <td style="padding:7px 10px;font-weight:500">${esc(c.nombre)}</td>
+        <td style="padding:7px 10px;font-weight:500">${codTag(c)}${esc(c.nombre)}</td>
         <td style="padding:7px 10px">
           <select style="width:100%;padding:4px 6px;border:1px solid var(--brd);border-radius:6px;font-size:12px"
             onchange="lpAsignarClienteLista(${c.id},this.value)">
@@ -1084,11 +1062,11 @@ function lpSimDropCli(){
   const q=(document.getElementById('lp-sim-cli-q').value||'').toLowerCase();
   const drop=document.getElementById('lp-sim-cli-drop');
   if(q.length<1){drop.style.display='none';return;}
-  const m=_clientes.filter(c=>(c.nombre||'').toLowerCase().includes(q));
+  const m=buscarEnt(_clientes,q);
   drop.innerHTML=m.map(c=>`<div onmousedown="lpSimSelCli(${c.id})"
     style="padding:10px 12px;cursor:pointer;border-bottom:0.5px solid var(--brd)"
     onmouseover="this.style.background='var(--PL)'" onmouseout="this.style.background=''">
-    <div style="font-weight:600">${esc(c.nombre)}</div>
+    <div style="font-weight:600">${codTag(c)}${esc(c.nombre)}</div>
     ${_clienteListaMap[c.id]?`<div style="font-size:11px;color:var(--PD)">${_listasPrecios.find(l=>l.id==_clienteListaMap[c.id])?.nombre||''}</div>`:''}
   </div>`).join('');
   drop.style.display=m.length?'block':'none';
@@ -1215,29 +1193,8 @@ function renderProveedores(){
   const fCont=document.getElementById('prov-f-cont')?.value||'';
   const fPlazo=document.getElementById('prov-f-plazo')?.value||'';
   const fSaldo=document.getElementById('prov-f-saldo')?.value||'';
-  // Misma lógica que en Clientes (ver comentario arriba):
-  //  · número puro ≤6 dígitos → código/id exactos.
-  //  · número puro >6 dígitos  → también CUIT y teléfono (contiene).
-  //  · con letras               → nombre, contacto, CUIT.
-  const esNumeroPuro = /^\d+$/.test(q);
-  let data = _proveedores
-    .filter(p => {
-      if(!q) return true;
-      if(esNumeroPuro && q.length <= 6){
-        return String(p.codigo||'').trim()===q || String(p.id||'')===q;
-      }
-      if(esNumeroPuro){
-        const cuitNorm = String(p.cuit||'').replace(/\D/g,'');
-        const telNorm  = String(p.telefono||'').replace(/\D/g,'');
-        return String(p.codigo||'').trim()===q
-            || String(p.id||'')===q
-            || cuitNorm.includes(q)
-            || telNorm.includes(q);
-      }
-      return (p.nombre||'').toLowerCase().includes(q)
-          || (p.contacto||'').toLowerCase().includes(q)
-          || (p.cuit||'').toLowerCase().includes(q);
-    })
+  // Búsqueda general: la compartida (buscarEnt en app.js), igual que Clientes.
+  let data = (q?buscarEnt(_proveedores,q,{extra:['contacto']}):_proveedores)
     .filter(p => matchFiltroCol(p.nombre,fNom)&&matchFiltroCol(p.cuit,fCuit)&&matchFiltroCol(p.contacto,fCont)&&matchFiltroCol(p.plazo_pago_dias,fPlazo))
     .map(p=>({...p,_saldo:_saldoProveedor(p.id)}))
     .filter(p=>matchFiltroCol(p._saldo,fSaldo));
@@ -1245,7 +1202,7 @@ function renderProveedores(){
   if(_provOrden==='saldo_desc') data.sort((a,b)=>b._saldo-a._saldo);
   else if(_provOrden==='saldo_asc') data.sort((a,b)=>a._saldo-b._saldo);
   else if(_provOrden==='za') data.sort((a,b)=>(b.nombre||'').localeCompare(a.nombre||'','es'));
-  else data.sort((a,b)=>(a.nombre||'').localeCompare(b.nombre||'','es'));
+  else if(!q) data.sort((a,b)=>(a.nombre||'').localeCompare(b.nombre||'','es'));   // con búsqueda queda su orden
 
   const sortNom=document.getElementById('prov-sort-nombre');
   if(sortNom)sortNom.textContent=_provOrden==='az'?'▲':_provOrden==='za'?'▼':'';
@@ -1261,7 +1218,7 @@ function renderProveedores(){
   const tbody = document.getElementById('prov-tbody');
   if(!tbody) return;
   tbody.innerHTML = data.length ? data.map(p => `<tr>
-    <td style="color:var(--txt2);font-size:12px;text-align:center;font-variant-numeric:tabular-nums">${esc(p.codigo||p.id||'')}</td>
+    <td style="color:var(--txt2);font-size:12px;text-align:center;font-variant-numeric:tabular-nums">${esc(codEnt(p)||'s/c')}</td>
     <td style="font-weight:600">${esc(p.nombre)}</td>
     <td style="color:var(--txt2)">${p.cuit||'—'}</td>
     <td>${esc(p.contacto||'—')}</td>

@@ -49,18 +49,15 @@ async function cargarPedidos() {
 
 // ─── PEDIDOS ───
 function renderPedidos(){
-  const q = (document.getElementById('ped-q')?.value || '').toLowerCase();
+  // Dos casilleros: Cliente (código o nombre) y N° de pedido (filtros en app.js).
+  const okCli = filtroCliente(document.getElementById('ped-q')?.value);
+  const okNro = filtroNumero(document.getElementById('ped-nro')?.value);
   const est = document.getElementById('ped-est')?.value || '';
   const tbody = document.getElementById('ped-tbody');
   if (!tbody) return;
 
   let data = _pedidos.filter(p =>
-    (!q ||
-      (p.cliente||'').toLowerCase().includes(q) ||
-      String(p.id).includes(q) ||
-      (p.localidad||'').toLowerCase().includes(q) ||
-      (p.vendedor||'').toLowerCase().includes(q)
-    ) && (!est || p.estado === est)
+    okCli(p.cliente_id, p.cliente) && okNro(p.id) && (!est || p.estado === est)
   );
 
   // Orden: más recientes primero (por fecha, y por id como desempate)
@@ -191,8 +188,8 @@ function dropCli(){
   const q=(document.getElementById('np-cli-q').value||'').toLowerCase();
   const drop=document.getElementById('np-cli-drop');
   if(q.length<1){drop.style.display='none';return;}
-  const m=_clientes.filter(c=>(c.nombre||'').toLowerCase().includes(q)||(c.telefono||'').includes(q));
-  drop.innerHTML=m.map(c=>`<div onmousedown="selCli(${c.id})"><strong>${esc(c.nombre)}</strong> <span style="color:var(--txt2);font-size:11px">${esc(c.localidad)} · ${(_zonas.find(z=>z.codigo===c.zona)?.descripcion||c.zona)||''}</span></div>`).join('');
+  const m=buscarEnt(_clientes,q);
+  drop.innerHTML=m.map(c=>`<div onmousedown="selCli(${c.id})">${codTag(c)}<strong>${esc(c.nombre)}</strong> <span style="color:var(--txt2);font-size:11px">${esc(c.localidad)} · ${(_zonas.find(z=>z.codigo===c.zona)?.descripcion||c.zona)||''}</span></div>`).join('');
   drop.style.display=m.length?'block':'none';
 }
 
@@ -201,7 +198,7 @@ function selCli(id){
   document.getElementById('np-cli-id').value=id;
   document.getElementById('np-cli-q').value=c.nombre;
   document.getElementById('np-cli-drop').style.display='none';
-  const cc=document.getElementById('np-cli-cod');if(cc){cc.value=c.codigo||c.id||'';cc.style.borderColor='var(--P)';}
+  const cc=document.getElementById('np-cli-cod');if(cc){cc.value=codEnt(c);cc.style.borderColor='var(--P)';}
   document.getElementById('np-ven').value=c.vendedor||'';
   document.getElementById('np-dto').value=c.descuento||0;
   const dias=diasDesde(c.ultimo_remito);
@@ -507,8 +504,8 @@ function navBusq(e, listaId, inputId, esPro){
       // Simular click en el item seleccionado (llama el handler directo,
       // sin eval)
       items[_busqIdx].onmousedown?.();
-    } else if(items.length===1){
-      // Si hay solo uno, seleccionarlo directo
+    } else if(document.getElementById(inputId)?.value.trim()){
+      // Sin marcar ninguno: el primero (la lista viene ordenada, arriba el código exacto)
       items[0].onmousedown?.();
     }
     _busqIdx=-1;
@@ -526,18 +523,13 @@ function filtrarBusqCli(){
   const m=_getModalMap()[pfx];if(!m)return;
   const q=(document.getElementById('busq-cli-q')?.value||'').toLowerCase();
   const lista=document.getElementById('busq-cli-list');if(!lista)return;
-  const res=_clientes.filter(c=>
-    !q||
-    (c.nombre||'').toLowerCase().includes(q)||
-    (c.direccion||'').toLowerCase().includes(q)||
-    (c.telefono||'').includes(q)||
-    String(c.codigo||'').includes(q)
-  );
+  const res=q?buscarEnt(_clientes,q,{extra:['direccion','localidad']})
+    :[..._clientes].sort((a,b)=>(a.nombre||'').localeCompare(b.nombre||'','es'));
   lista.innerHTML=res.length?res.map(c=>`
     <div onmousedown="selDesدeBuscador('${pfx}',${c.id})"
       style="padding:8px 10px;border-bottom:0.5px solid var(--brd);cursor:pointer;border-radius:6px"
       onmouseover="this.style.background='var(--bg2)'" onmouseout="this.style.background=''">
-      <div style="font-weight:600">${esc(c.nombre)} <span style="color:var(--txt2);font-size:11px">Cód: ${c.codigo||c.id}</span></div>
+      <div style="font-weight:600">${codTag(c)}${esc(c.nombre)}</div>
       <div style="font-size:11px;color:var(--txt2)">${esc(c.direccion||'')} ${esc(c.localidad||'')} ${esc(c.telefono?'· Tel: '+c.telefono:'')}</div>
     </div>`).join(''):'<div style="padding:12px;color:var(--txt2);font-size:12px">Sin resultados</div>';
 }
@@ -609,7 +601,7 @@ function buscarCodCli(pfx){
   const cod=(document.getElementById(m.codCli)?.value||'').trim();
   const el=document.getElementById(m.codCli);
   if(!cod){if(el)el.style.borderColor='';return;}
-  const c=_clientes.find(x=>String(x.codigo||'').trim()===cod||String(x.id).trim()===cod);
+  const c=entPorCodigo(_clientes,cod);   // SOLO por código, nunca por id (ver buscarEnt en app.js)
   if(c){
     m.selCli(c.id);
     if(el)el.style.borderColor='var(--P)';
@@ -646,12 +638,8 @@ function dropCliRR(){
   if(q.length<1){drop.style.display='none';return;}
   const esAdmin=!!(usuarioActual?.esAdmin||usuarioActual?.rol_original==='admin');
   const ven=(esAdmin?'':(usuarioActual?.vendedor||usuarioActual?.nombre||'')).toLowerCase();
-  const m=_clientes.filter(c=>{
-    const matchQ=(c.nombre||'').toLowerCase().includes(q)||(c.telefono||'').includes(q);
-    if(!ven)return matchQ;
-    return matchQ&&(c.vendedor||'').toLowerCase().includes(ven);
-  });
-  drop.innerHTML=m.map(c=>`<div onmousedown="selCliRR(${c.id})"><strong>${esc(c.nombre)}</strong> <span style="color:var(--txt2);font-size:11px">${esc(c.localidad)} · ${(_zonas.find(z=>z.codigo===c.zona)?.descripcion||c.zona)||''}</span></div>`).join('');
+  const m=buscarEnt(_clientes,q).filter(c=>!ven||(c.vendedor||'').toLowerCase().includes(ven));
+  drop.innerHTML=m.map(c=>`<div onmousedown="selCliRR(${c.id})">${codTag(c)}<strong>${esc(c.nombre)}</strong> <span style="color:var(--txt2);font-size:11px">${esc(c.localidad)} · ${(_zonas.find(z=>z.codigo===c.zona)?.descripcion||c.zona)||''}</span></div>`).join('');
   if(m.length){ajustarDrop(inp,drop);drop.style.display='block';}else{drop.style.display='none';}
 }
 
@@ -660,7 +648,7 @@ function selCliRR(id){
   document.getElementById('rr-cli-id').value=id;
   document.getElementById('rr-cli-q').value=c.nombre;
   document.getElementById('rr-cli-drop').style.display='none';
-  const cc=document.getElementById('rr-cli-cod');if(cc){cc.value=c.codigo||c.id||'';cc.style.borderColor='var(--P)';}
+  const cc=document.getElementById('rr-cli-cod');if(cc){cc.value=codEnt(c);cc.style.borderColor='var(--P)';}
   // Actualizar vendedor con el del cliente si corresponde
   const venEl=document.getElementById('rr-ven');
   const venShow=document.getElementById('rr-ven-show');
@@ -1577,8 +1565,8 @@ function dropCliNC(){
   const q=(_ncEl('nc-cli-q').value||'').toLowerCase();
   const drop=_ncEl('nc-cli-drop');
   if(q.length<1){drop.style.display='none';return;}
-  const m=_clientes.filter(c=>(c.nombre||'').toLowerCase().includes(q));
-  drop.innerHTML=m.map(c=>`<div onmousedown="selCliNC(${c.id})"><strong>${esc(c.nombre)}</strong> <span style="color:var(--txt2);font-size:11px">Saldo: ${fmt(c.saldo)}</span></div>`).join('');
+  const m=buscarEnt(_clientes,q);
+  drop.innerHTML=m.map(c=>`<div onmousedown="selCliNC(${c.id})">${codTag(c)}<strong>${esc(c.nombre)}</strong> <span style="color:var(--txt2);font-size:11px">Saldo: ${fmt(c.saldo)}</span></div>`).join('');
   drop.style.display=m.length?'block':'none';
 }
 function selCliNC(id){
@@ -1591,7 +1579,7 @@ function selCliNC(id){
   _ncEl('nc-cli-id').value=id;
   _ncEl('nc-cli-q').value=c.nombre;
   _ncEl('nc-cli-drop').style.display='none';
-  const cc=_ncEl('nc-cli-cod');if(cc){cc.value=c.codigo||c.id||'';cc.style.borderColor='var(--P)';}
+  const cc=_ncEl('nc-cli-cod');if(cc){cc.value=codEnt(c);cc.style.borderColor='var(--P)';}
   if(_ncProTemp)selProNC(_ncProTemp.id);   // recalcula el precio para este cliente
   if(_ncModo==='factura'){if(!_ncRemSel)_ncMostrarRemitos();}
   _ncRenderImputacion();
@@ -2053,8 +2041,10 @@ function imprimirNC(id){
 
 function renderNCs(){
   const tbody=document.getElementById('nc-tbody');if(!tbody)return;
-  const q=(document.getElementById('nc-q')?.value||'').toLowerCase();
-  const data=_ncs.filter(n=>!q||(n.cliente||'').toLowerCase().includes(q)||(n.motivo||'').toLowerCase().includes(q)||(n.observaciones||'').toLowerCase().includes(q));
+  // Dos casilleros: Cliente (código o nombre) y N° de NC/ND (filtros en app.js).
+  const okCli=filtroCliente(document.getElementById('nc-q')?.value);
+  const okNro=filtroNumero(document.getElementById('nc-nro')?.value);
+  const data=_ncs.filter(n=>okCli(n.cliente_id,n.cliente)&&okNro(n.id));
   if(!data.length){tbody.innerHTML=`<tr><td colspan="7"><div class="empty">${_ncs.length?'Sin resultados':'Sin notas de crédito'}</div></td></tr>`;return;}
   tbody.innerHTML=data.map(n=>`<tr data-nc-id="${n.id}">
     <td style="font-weight:600;color:var(--A)">NC-${String(n.id).padStart(4,'0')}</td>
@@ -2082,8 +2072,8 @@ function dropCliND(){
   const q=(document.getElementById('nd-cli-q')?.value||'').toLowerCase();
   const drop=document.getElementById('nd-cli-drop');if(!drop)return;
   if(q.length<1){drop.style.display='none';return;}
-  const m=_clientes.filter(c=>(c.nombre||'').toLowerCase().includes(q));
-  drop.innerHTML=m.map(c=>`<div onmousedown="selCliND(${c.id})"><strong>${esc(c.nombre)}</strong> <span style="color:var(--txt2);font-size:11px">Saldo: ${fmt(c.saldo)}</span></div>`).join('');
+  const m=buscarEnt(_clientes,q);
+  drop.innerHTML=m.map(c=>`<div onmousedown="selCliND(${c.id})">${codTag(c)}<strong>${esc(c.nombre)}</strong> <span style="color:var(--txt2);font-size:11px">Saldo: ${fmt(c.saldo)}</span></div>`).join('');
   drop.style.display=m.length?'block':'none';
 }
 
@@ -2092,7 +2082,7 @@ function selCliND(id){
   document.getElementById('nd-cli-id').value=id;
   document.getElementById('nd-cli-q').value=c.nombre;
   document.getElementById('nd-cli-drop').style.display='none';
-  const cod=document.getElementById('nd-cli-cod');if(cod){cod.value=c.codigo||c.id||'';cod.style.borderColor='var(--P)';}
+  const cod=document.getElementById('nd-cli-cod');if(cod){cod.value=codEnt(c);cod.style.borderColor='var(--P)';}
   const saldo=document.getElementById('nd-cli-saldo');
   if(saldo)saldo.textContent=fmt(c.saldo||0);
   setTimeout(()=>document.getElementById('nd-importe')?.focus(),50);
@@ -2341,21 +2331,18 @@ function abrirPedidoMovil(origen){
   initSwipePedidoMovil();
 }
 
-function pmBuscarPorCod(){const cod=(document.getElementById('pm-cli-cod')?.value||'').trim();if(!cod)return;const c=_clientes.find(x=>String(x.codigo||x.id)===cod);if(c){selClienteMovil(c.id);document.getElementById('pm-cli-cod').style.borderColor='var(--P)';}else{document.getElementById('pm-cli-cod').style.borderColor='var(--D)';}}
+function pmBuscarPorCod(){const cod=(document.getElementById('pm-cli-cod')?.value||'').trim();if(!cod)return;const c=entPorCodigo(_clientes,cod);if(c){selClienteMovil(c.id);document.getElementById('pm-cli-cod').style.borderColor='var(--P)';}else{document.getElementById('pm-cli-cod').style.borderColor='var(--D)';}}
 
 function buscarClienteMovil(){
   const q=(document.getElementById('pm-cli-q').value||'').toLowerCase();
   const zonaFil=document.getElementById('pm-cli-zon')?.value||'';
   const lista=document.getElementById('pm-cli-lista');
   if(q.length<1&&!zonaFil){lista.innerHTML='';return;}
-  const m=_clientes.filter(c=>
-    ((c.nombre||'').toLowerCase().includes(q)||String(c.codigo||c.id).includes(q))
-    &&(!zonaFil||c.zona===zonaFil)
-  ).slice(0,12);
+  const m=(q?buscarEnt(_clientes,q):_clientes).filter(c=>!zonaFil||c.zona===zonaFil).slice(0,12);
   lista.innerHTML=m.map(c=>`
     <div onclick="selClienteMovil(${c.id})" style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--brd);cursor:pointer;background:#fff;active:background:var(--PL)">
       <div>
-        <div style="font-size:15px;font-weight:600">[${c.codigo||c.id}] ${esc(c.nombre.toUpperCase())}</div>
+        <div style="font-size:15px;font-weight:600">[${esc(codEnt(c)||'s/c')}] ${esc(c.nombre.toUpperCase())}</div>
         <div style="font-size:12px;color:var(--txt2)">${esc(c.direccion||'')} ${esc(c.localidad||'')} · Tel: ${esc(c.telefono||'—')}</div>
       </div>
       <div style="text-align:right;min-width:80px">
@@ -2393,7 +2380,7 @@ function selClienteMovil(id){
   // Nombre del cliente en el header.
   const nombreEl = document.getElementById('pm-cli-nombre');
   if (nombreEl) {
-    nombreEl.textContent = `[${c.codigo || c.id}] ${esc(c.nombre.toUpperCase())}`;
+    nombreEl.textContent = `[${(codEnt(c)||'s/c')}] ${esc(c.nombre.toUpperCase())}`;
   }
 
   const detalleEl = document.getElementById('pm-cli-detalle');
@@ -3543,6 +3530,7 @@ function cancelarEditPedidoMovil(){
 // ─── LIMPIAR FILTROS DE REMITOS ───
 function limpiarFiltrosRemitos() {
   document.getElementById('rem-q').value = '';
+  const nro = document.getElementById('rem-nro'); if (nro) nro.value = '';
   document.getElementById('rem-est').value = '';
   document.getElementById('rem-fd').value = '';
   document.getElementById('rem-fh').value = '';
@@ -3708,10 +3696,7 @@ function buscarClienteNCM() {
     return;
   }
   
-  const res = _clientes.filter(c => 
-    (c.nombre || '').toLowerCase().includes(q) || 
-    String(c.codigo || c.id).includes(q)
-  ).slice(0, 12);
+  const res = buscarEnt(_clientes, q).slice(0, 12);
   
   if (!res.length) {
     lista.style.display = 'block';
@@ -3740,7 +3725,7 @@ function buscarClienteNCM() {
 function ncmBuscarPorCod() {
   const cod = document.getElementById('ncm-cli-cod').value.trim();
   if (!cod) return;
-  const c = _clientes.find(x => String(x.codigo || x.id) === cod);
+  const c = entPorCodigo(_clientes, cod);
   if (c) {
     seleccionarClienteNCM(c.id);
     document.getElementById('ncm-cli-cod').style.borderColor = 'var(--P)';
@@ -3760,7 +3745,7 @@ function seleccionarClienteNCM(id) {
   _ncmCliTemp = c;
   document.getElementById('ncm-cli-id').value = id;
   document.getElementById('ncm-cli-q').value = c.nombre;
-  document.getElementById('ncm-cli-cod').value = c.codigo || c.id || '';
+  document.getElementById('ncm-cli-cod').value = codEnt(c);
   document.getElementById('ncm-cli-lista').style.display = 'none';
   
   // Info cliente
@@ -4319,7 +4304,7 @@ function renderizarClientesZona(clientes) {
       onmouseover="this.style.background='var(--bg2)'" 
       onmouseout="this.style.background='#fff'">
       <div>
-        <div style="font-size:15px;font-weight:600;">[${c.codigo||c.id}] ${esc(c.nombre.toUpperCase())}</div>
+        <div style="font-size:15px;font-weight:600;">[${(codEnt(c)||'s/c')}] ${esc(c.nombre.toUpperCase())}</div>
         <div style="font-size:12px;color:var(--txt2);">${esc(c.direccion||'')} ${esc(c.localidad||'')} · Tel: ${esc(c.telefono||'—')}</div>
       </div>
       <div style="text-align:right;min-width:80px;">
@@ -4351,10 +4336,7 @@ function filtrarClientesZona() {
   }
   
   // Filtrar clientes por nombre o código
-  const filtrados = _pmClientesZonaActual.filter(c => 
-    (c.nombre || '').toLowerCase().includes(termino) ||
-    String(c.codigo || c.id).includes(termino)
-  );
+  const filtrados = buscarEnt(_pmClientesZonaActual, termino);
   
   renderizarClientesZona(filtrados);
 }
@@ -4444,7 +4426,7 @@ function _pmRenderFichaCliente(){
   datos.innerHTML = `
     <div class="card" style="margin-bottom:12px;padding:14px;">
       <div style="font-size:18px;font-weight:700;color:var(--PD);margin-bottom:2px;">${esc(c.nombre)}</div>
-      <div style="font-size:12px;color:var(--txt2);margin-bottom:10px;">[${esc(c.codigo||c.id)}]</div>
+      <div style="font-size:12px;color:var(--txt2);margin-bottom:10px;">[${esc((codEnt(c)||'s/c'))}]</div>
       <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:13px;">
         <span style="color:var(--txt2)">Dirección</span><span>${esc(c.direccion||'—')}</span>
         <span style="color:var(--txt2)">Localidad</span><span>${esc(c.localidad||'—')}</span>
@@ -4833,11 +4815,7 @@ function filtrarClientesPorZonaGlobal() {
   }
 
   const clientesActivos = _clientes.filter(c => c.activo !== false);
-  const coincidencias = clientesActivos.filter(c =>
-    (c.nombre || '').toLowerCase().includes(q) ||
-    String(c.codigo || '').includes(q) ||
-    (c.localidad || '').toLowerCase().includes(q)
-  );
+  const coincidencias = buscarEnt(clientesActivos, q, {extra:['localidad']});
 
   contenedor.style.display = 'none';
 
@@ -5165,15 +5143,8 @@ function pmRenderZonaClientes(filtro) {
 
   let clientes = _clientes.filter(c => c.activo !== false && (c.zona || 'Sin zona') === _pmZonaActual);
 
-  if (q) {
-    clientes = clientes.filter(c =>
-      (c.nombre || '').toLowerCase().includes(q) ||
-      String(c.codigo || '').includes(q) ||
-      (c.telefono || '').includes(q)
-    );
-  }
-
-  clientes.sort((a, b) => (a.nombre || '').localeCompare(b.nombre || ''));
+  if (q) clientes = buscarEnt(clientes, q);   // ya viene ordenada: código exacto primero
+  else clientes.sort((a, b) => (a.nombre || '').localeCompare(b.nombre || ''));
 
   if (!clientes.length) {
     lista.innerHTML = '<div style="padding:24px 16px; text-align:center; color:var(--txt2); font-size:14px;">'
@@ -5187,7 +5158,7 @@ function pmRenderZonaClientes(filtro) {
       style="display:flex; justify-content:space-between; align-items:center; padding:14px 16px; border-bottom:1px solid var(--brd); cursor:pointer; background:#fff;"
       onmouseover="this.style.background='var(--bg2)'" onmouseout="this.style.background='#fff'">
       <div style="flex:1; min-width:0;">
-        <div style="font-size:15px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">[${c.codigo || c.id}] ${esc(c.nombre.toUpperCase())}</div>
+        <div style="font-size:15px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">[${(codEnt(c)||'s/c')}] ${esc(c.nombre.toUpperCase())}</div>
         <div style="font-size:12px; color:var(--txt2); margin-top:2px;">${esc(c.direccion || '')}${c.direccion && c.localidad ? ' · ' : ''}${esc(c.localidad || '')}${c.telefono ? ' · Tel: ' + esc(c.telefono) : ''}</div>
       </div>
       <div style="text-align:right; min-width:80px; flex-shrink:0; margin-left:10px;">

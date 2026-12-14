@@ -133,10 +133,24 @@ async function _tecPuedeSalir(){
 
 // Al abrir o cerrar una ventana de formulario, lo anotado ahí deja de contar
 // (al abrir se carga de cero; al cerrar ya se grabó o se descartó).
+// Además, al abrir una ventana de formulario el cursor queda en su primer
+// campo. Si la ventana ya lo puso en otro (ej. Nota de crédito → código de
+// cliente, porque la fecha ya viene cargada), se respeta.
 document.addEventListener('DOMContentLoaded', () => {
-  const obs = new MutationObserver(muts => muts.forEach(m => _tecLimpiarMarcas(m.target)));
-  document.querySelectorAll('.mbg').forEach(m => obs.observe(m, {attributes:true, attributeFilter:['class']}));
+  const obs = new MutationObserver(muts => muts.forEach(m => {
+    _tecLimpiarMarcas(m.target);
+    const abrio = m.target.classList.contains('on') && !/(^|\s)on(\s|$)/.test(m.oldValue || '');
+    if (abrio && _tecEsCompu()) setTimeout(() => _tecFocoAlAbrir(m.target), 250);
+  }));
+  document.querySelectorAll('.mbg').forEach(m => obs.observe(m, {attributes:true, attributeFilter:['class'], attributeOldValue:true}));
 });
+function _tecFocoAlAbrir(modal){
+  if (!modal.classList.contains('on') || _tecModalArriba() !== modal) return;   // ya se cerró, o hay otra encima
+  if (document.getElementById('_conf-popup') || _tecCapaSuelta()) return;
+  const a = document.activeElement;
+  if (a && a !== modal && modal.contains(a)) return;                           // la ventana ya eligió dónde (campo, lista o botón)
+  _tecFocoPrimerCampo(modal);
+}
 
 function _tecCerrarCapas(){
   document.getElementById('detalle-popup')?.remove();

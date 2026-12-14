@@ -39,3 +39,24 @@ node pruebas/teclado/prueba_devoluciones.mjs
 
 Correrla después de tocar Nota de crédito, Registrar devolución (celu) o los
 formularios de carga.
+
+## Búsqueda de clientes y proveedores, menú y cursor (`teclado/prueba_busqueda.mjs`)
+
+```
+node pruebas/teclado/prueba_busqueda.mjs
+```
+
+- Caso real de la base: clientes cuyo **código** es el **id** de otro
+  (AGUILERA ROMINA código 508 / AGOSTINI FRANCO id 508; BIG BURGER código
+  372 / PAZ DANIELA id 372). Un número tiene que buscar **solo por código**.
+- Prueba código + Enter en Remito rápido, Nuevo pedido, NC, ND, Cobranza,
+  Comprobante de compra y Pago a proveedor; los buscadores F2 y F3 (orden:
+  código exacto → empieza con → nombre → teléfono); los maestros, Cuentas
+  corrientes, Listas de precios, y los casilleros separados "Cliente" y
+  "N° de comprobante" de Remitos, Pedidos, NC/ND y Cobros.
+- Prueba el menú ("Nuevo…" abre el formulario, "Consultar…" la lista) y que
+  al abrir cada formulario el cursor quede en el primer campo.
+- Todo en memoria: **no graba nada**.
+
+Correrla después de tocar la búsqueda (`buscarEnt` / `entPorCodigo` en
+`js/app.js`), el menú o cualquier pantalla que elija cliente o proveedor.

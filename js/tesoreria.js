@@ -313,8 +313,8 @@ function dropCliCob(){
   const q=(document.getElementById('cob-cli-q').value||'').toLowerCase();
   const drop=document.getElementById('cob-cli-drop');
   if(q.length<1){drop.style.display='none';return;}
-  const m=_clientes.filter(c=>(c.nombre||'').toLowerCase().includes(q));
-  drop.innerHTML=m.map(c=>`<div onmousedown="selCliCob(${c.id})"><strong>${esc(c.nombre)}</strong> <span style="color:var(--txt2);font-size:11px">Saldo: ${fmt(c.saldo)}</span></div>`).join('');
+  const m=buscarEnt(_clientes,q);
+  drop.innerHTML=m.map(c=>`<div onmousedown="selCliCob(${c.id})">${codTag(c)}<strong>${esc(c.nombre)}</strong> <span style="color:var(--txt2);font-size:11px">Saldo: ${fmt(c.saldo)}</span></div>`).join('');
   drop.style.display=m.length?'block':'none';
 }
 
@@ -323,7 +323,7 @@ function selCliCob(id){
   document.getElementById('cob-cli-id').value=id;
   document.getElementById('cob-cli-q').value=c.nombre;
   const drop=document.getElementById('cob-cli-drop');if(drop)drop.style.display='none';
-  const codEl=document.getElementById('cob-cli-cod');if(codEl){codEl.value=c.codigo||c.id||'';codEl.style.borderColor='var(--P)';}
+  const codEl=document.getElementById('cob-cli-cod');if(codEl){codEl.value=codEnt(c);codEl.style.borderColor='var(--P)';}
   // Info cliente
   const ci=document.getElementById('cob-cli-info');
   const ciTxt=document.getElementById('cob-cli-info-txt');
@@ -991,8 +991,10 @@ function renderGrillaRendicion(){
     if(selForma.dataset.hoja!==fecha+vendedor){selForma.innerHTML='<option value="">Todas</option>'+formasSet.map(fm=>`<option value="${fm}">${fm}</option>`).join('');selForma.dataset.hoja=fecha+vendedor;}
   }
 
+  // Cliente: código o nombre con la búsqueda compartida (un número = solo código).
+  const idsCli=fCli?new Set(buscarEnt(_clientes,fCli).map(c=>c.id)):null;
   const filasFiltradas=filas.filter(f=>{
-    const okCli=!fCli||(f.cli?.nombre||f.hr.nombre||'').toLowerCase().includes(fCli);
+    const okCli=!fCli||(f.cli?idsCli.has(f.cli.id):(!/^\d+$/.test(fCli.trim())&&(f.hr.nombre||'').toLowerCase().includes(fCli)));
     const okZona=!fZona||f.zona===fZona;
     const okCobro=!fCobro||(fCobro==='si'?f.cobs.length>0:f.cobs.length===0);
     const okForma=!fForma||f.formas.includes(fForma);
@@ -1497,18 +1499,10 @@ function renderCC(){
   const fDias=document.getElementById('cc-f-dias')?.value||'';
   const fSaldo=document.getElementById('cc-f-saldo')?.value||'';
   const fTotal=document.getElementById('cc-f-total')?.value||'';
-  let data=_clientes.filter(c=>{
-  // Búsqueda en dos modos bien distintos:
-  //   · Si es un número puro (10, 102, 5000) → busca SOLO por código/id
-  //     exactos. No matchea nombre ni localidad (antes "2" traía todos los
-  //     clientes con un "2" en el nombre, en el teléfono, o en la dirección).
-  //   · Si tiene letras (GUTI, CASILDA) → busca por nombre y localidad.
-  const esNumeroPuro = /^\d+$/.test(q);
-  let okQ;
-  if(!q) okQ = true;
-  else if(esNumeroPuro) okQ = (String(c.codigo||'').trim()===q || String(c.id||'')===q);
-  else okQ = (c.nombre||'').toLowerCase().includes(q)
-          || (c.localidad||'').toLowerCase().includes(q);
+  // Búsqueda: la compartida (buscarEnt en app.js); un número busca solo por
+  // código. Con algo escrito se respeta ese orden; si no, por saldo.
+  let data=(q?buscarEnt(_clientes,q,{extra:['localidad']}):_clientes).filter(c=>{
+    const okQ=true;
     const dias=diasDesde(c.ultimo_remito);
     const venc=c.saldo>0&&dias!==null&&dias>(c.condicion_pago||0)+5;
     const okF=f===''||(f==='deuda'&&c.saldo>0)||(f==='ok'&&c.saldo<=0)||(f==='vencido'&&venc);
@@ -1517,6 +1511,7 @@ function renderCC(){
       matchFiltroCol(dias,fDias)&&matchFiltroCol(c.saldo,fSaldo)&&matchFiltroCol(c.total_comprado,fTotal);
     return okQ&&okF&&okCols;
   }).sort((a,b)=>{
+    if(q)return 0;   // sort estable: queda el orden de la búsqueda
     const sa=a.saldo||0,sb=b.saldo||0;
     if(sb!==sa)return sb-sa;
     return (b.ultimo_remito||'').localeCompare(a.ultimo_remito||'');
@@ -1528,7 +1523,7 @@ function renderCC(){
     const venc=c.saldo>0&&dias!==null&&dias>(c.condicion_pago||0)+5;
     const dColor=dias===null?'':venc?'color:var(--D);font-weight:600':dias<=(c.condicion_pago||0)?'color:var(--P)':'color:var(--W)';
     return `<tr style="${venc?'background:var(--DL)':''};cursor:pointer" onclick="histCliente(${c.id})">
-      <td style="color:var(--txt2);font-size:12px;text-align:center;font-variant-numeric:tabular-nums">${esc(c.codigo||c.id)}</td>
+      <td style="color:var(--txt2);font-size:12px;text-align:center;font-variant-numeric:tabular-nums">${esc((codEnt(c)||'s/c'))}</td>
       <td style="font-weight:600">
         ${esc(c.nombre)}
         <div style="font-size:10px;color:var(--txt2)">${esc(c.telefono||'')}</div>
@@ -2443,38 +2438,11 @@ function buscarClienteCC(){
   const lista=document.getElementById('cobm-cc-lista');
   if(!lista)return;
 
-  // Misma lógica de búsqueda que renderClientes() en maestros.js:
-  //   · Número puro corto (≤6 dígitos) → código/id exactos. Sin matchear
-  //     teléfono/CUIT para evitar que "10" traiga el 102 o el 1100.
-  //   · Número puro largo (>6 dígitos) → también CUIT y teléfono
-  //     (contiene, sin guiones).
-  //   · Con letras o mixto → nombre, localidad, teléfono, CUIT.
-  // Así el usuario puede tipear "40" y ver exactamente el cliente 40.
-  const esNumeroPuro = /^\d+$/.test(q);
-  const matchea = (c) => {
-    if(!q) return true;
-    if(esNumeroPuro && q.length <= 6){
-      return String(c.codigo||'').trim()===q || String(c.id||'')===q;
-    }
-    if(esNumeroPuro){
-      const cuitNorm = String(c.cuit||'').replace(/\D/g,'');
-      const telNorm  = String(c.telefono||'').replace(/\D/g,'');
-      return String(c.codigo||'').trim()===q
-          || String(c.id||'')===q
-          || cuitNorm.includes(q)
-          || telNorm.includes(q);
-    }
-    return (c.nombre||'').toLowerCase().includes(q)
-        || (c.localidad||'').toLowerCase().includes(q)
-        || (c.telefono||'').toLowerCase().includes(q)
-        || (c.cuit||'').toLowerCase().includes(q);
-  };
-
-  const res = _clientes
-    .filter(c => c.activo !== false)
-    .filter(c => matchea(c))
+  // Búsqueda compartida (buscarEnt en app.js): un número busca solo por código.
+  const activos = _clientes.filter(c => c.activo !== false);
+  const res = (q ? buscarEnt(activos, q, {extra:['localidad']})
+                 : activos.sort((a,b) => (a.nombre||'').localeCompare(b.nombre||'')))
     .filter(c => !zonaFil || c.zona === zonaFil)
-    .sort((a,b) => (a.nombre||'').localeCompare(b.nombre||''))
     .slice(0, 100);
 
   if(!res.length){
@@ -2487,7 +2455,7 @@ function buscarClienteCC(){
       style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;background:var(--bg2);border-radius:10px;margin-bottom:6px;cursor:pointer;border:1.5px solid var(--brd);-webkit-tap-highlight-color:transparent">
       <div style="flex:1;min-width:0">
         <div style="font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-          <span style="color:var(--txt2);font-weight:600;margin-right:6px">${esc(c.codigo || c.id)}</span>${esc(c.nombre)}
+          <span style="color:var(--txt2);font-weight:600;margin-right:6px">${esc((codEnt(c)||'s/c'))}</span>${esc(c.nombre)}
         </div>
         <div style="font-size:11px;color:var(--txt2);margin-top:2px">${esc(c.localidad||'')}</div>
       </div>
@@ -2982,7 +2950,7 @@ function seleccionarZonaCob(codigoZona) {
       <div onclick="selClienteMovil(${c.id})" 
         style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--brd);cursor:pointer;background:#fff;active:background:var(--PL);">
         <div>
-          <div style="font-size:15px;font-weight:600;">[${c.codigo||c.id}] ${esc(c.nombre.toUpperCase())}</div>
+          <div style="font-size:15px;font-weight:600;">[${(codEnt(c)||'s/c')}] ${esc(c.nombre.toUpperCase())}</div>
           <div style="font-size:12px;color:var(--txt2);">${esc(c.direccion||'')} ${esc(c.localidad||'')} · Tel: ${esc(c.telefono||'—')}</div>
         </div>
         <div style="text-align:right;min-width:80px;">
@@ -3079,11 +3047,7 @@ function buscarClienteCobMovil(){
   // sin taparlos ni ocultarlos.
 
   const pool=_cobmCliPool();
-  const m=pool.filter(c=>{
-    const matchNombre=(c.nombre||'').toLowerCase().includes(q);
-    const matchCodigo=String(c.codigo||c.id).includes(q);
-    return matchNombre || matchCodigo;
-  }).slice(0,12);
+  const m=buscarEnt(pool,q).slice(0,12);
 
   if(!m.length){
     lista.style.display='block';
@@ -3317,7 +3281,7 @@ function cobmBuscarPorCod(){
   }
   
   const pool=_cobmCliPool();
-  const m=pool.filter(c=>String(c.codigo||c.id)===cod).slice(0,10);
+  const m=pool.filter(c=>c===entPorCodigo([c],cod)).slice(0,10);   // solo por código, nunca por id
   
   if(!m.length){
     lista.style.display='block';
@@ -3419,7 +3383,7 @@ function cobmConfirmarCod(){
   const cod=(document.getElementById('cobm-cli-cod')?.value||'').trim();
   if(!cod)return;
   const pool=_cobmCliPool();
-  const c=pool.find(x=>String(x.codigo||x.id)===cod);
+  const c=entPorCodigo(pool,cod);
   if(c){selClienteCobMovil(c.id);}
   else{const el=document.getElementById('cobm-cli-cod');if(el)el.style.borderColor='var(--D)';}
 }
@@ -3433,10 +3397,10 @@ function selClienteCobMovil(id){
   if(qEl) qEl.value=c.nombre;
   
   const codEl=document.getElementById('cobm-cli-cod');
-  if(codEl) codEl.value=c.codigo||c.id||'';
+  if(codEl) codEl.value=codEnt(c);
   
   const nEl=document.getElementById('cobm-cli-nombre');
-  if(nEl) nEl.textContent=`[${c.codigo||c.id}] ${esc(c.nombre.toUpperCase())}`;
+  if(nEl) nEl.textContent=`[${(codEnt(c)||'s/c')}] ${esc(c.nombre.toUpperCase())}`;
   
   const sEl=document.getElementById('cobm-cli-saldo');
   if(sEl) sEl.textContent=`Saldo: ${fmt(c.saldo||0)}`;
@@ -3782,18 +3746,6 @@ async function initTesoreria(){
   if(!_movBanc.length)await cargarMovBanc();
   if(!_cheques.length)await cargarCheques();
   initPagProvChequeListener();
-  // Poblar select de proveedores
-  const sel=document.getElementById('pag-prov');
-  if(sel&&_proveedores.length){
-    const cur=sel.value;
-    sel.innerHTML='<option value="">Seleccionar...</option>'+
-      _proveedores.map(p=>{
-        const cod=p.codigo||p.id||'';
-        const codTxt=cod?'<span style="font-weight:700;color:var(--PD)">'+esc(cod)+'</span> — ':'';
-        return `<option value="${p.id}">${esc(cod)}${cod?' — ':''}${esc(p.nombre)}</option>`;
-      }).join('');
-    if(cur)sel.value=cur;
-  }
   // Defaults de fecha
   const hoy=hoyLocal();
   const pagF=document.getElementById('pag-fecha');if(pagF&&!pagF.value)pagF.value=hoy;
@@ -3822,7 +3774,7 @@ function tesoTab(tab){
     if(tp)tp.style.display=t===tab?'block':'none';
     if(btn){btn.classList.toggle('P',t===tab);}
   });
-  if(tab==='cobros')renderTesCobros();
+  if(tab==='cobros'){renderTesCobros();_focoBuscador('tco-q');}
   else if(tab==='pagos'){ ocultarFormPago(); renderTesPagos(); }
   else if(tab==='caja'){cajaPeriodo(_cajaPer);}
   else if(tab==='concil')renderTesConcil();
@@ -3830,12 +3782,14 @@ function tesoTab(tab){
 
 // ── Tab Cobros ──
 function renderTesCobros(){
-  const q=(document.getElementById('tco-q')?.value||'').toLowerCase();
+  // Dos casilleros: Cliente (código o nombre) y N° de recibo (filtros en app.js).
+  const okCli=filtroCliente(document.getElementById('tco-q')?.value);
+  const okNro=filtroNumero(document.getElementById('tco-nro')?.value);
   const fd=document.getElementById('tco-fd')?.value||'';
   const fh=document.getElementById('tco-fh')?.value||'';
   const forma=document.getElementById('tco-forma')?.value||'';
   let data=_cobros.filter(c=>{
-    if(q&&!(c.cliente||'').toLowerCase().includes(q))return false;
+    if(!okCli(c.cliente_id,c.cliente)||!okNro(c.id))return false;
     if(fd&&c.fecha<fd)return false;
     if(fh&&c.fecha>fh)return false;
     if(forma&&!(c.forma||'').includes(forma))return false;
@@ -3906,7 +3860,45 @@ function mostrarFormPago(){
   // Defaults al abrir
   const f=document.getElementById('pag-fecha');
   if(f&&!f.value)f.value=hoyLocal();
-  document.getElementById('pag-prov')?.focus();
+  document.getElementById('pag-prov-cod')?.focus();
+}
+
+// ── Proveedor del pago: código o nombre (búsqueda compartida, app.js) ──
+// pag-prov (oculto) guarda el id elegido; el código busca SOLO por código.
+function selProvPago(id){
+  const p=_proveedores.find(x=>x.id===id);if(!p)return;
+  document.getElementById('pag-prov').value=p.id;
+  document.getElementById('pag-prov-q').value=p.nombre;
+  const c=document.getElementById('pag-prov-cod');if(c){c.value=codEnt(p);c.style.borderColor='var(--P)';}
+  document.getElementById('pag-prov-drop').style.display='none';
+}
+function _pagProvLimpiar(){
+  ['pag-prov','pag-prov-q','pag-prov-cod'].forEach(id=>{const el=document.getElementById(id);if(el){el.value='';if(el.style)el.style.borderColor='';}});
+}
+function dropProvPago(){
+  document.getElementById('pag-prov').value='';   // cambió el nombre: hay que volver a elegir
+  const cod=document.getElementById('pag-prov-cod');if(cod){cod.value='';cod.style.borderColor='';}
+  const q=(document.getElementById('pag-prov-q').value||'').trim();
+  const drop=document.getElementById('pag-prov-drop');
+  if(!q){drop.style.display='none';return;}
+  const m=buscarEnt(_proveedores,q).slice(0,50);
+  drop.innerHTML=m.map(p=>`<div onmousedown="selProvPago(${p.id})">${codTag(p)}<strong>${esc(p.nombre)}</strong>${p.cuit?` <span style="color:var(--txt2);font-size:11px">CUIT ${esc(p.cuit)}</span>`:''}</div>`).join('');
+  drop.style.display=m.length?'block':'none';
+}
+function _pagIrImporte(){const i=document.getElementById('pag-importe');if(i){i.focus();try{i.select();}catch(x){}}}
+function _pagProvCodKey(e){
+  if(e.key!=='Enter'&&!(e.key==='Tab'&&!e.shiftKey))return;
+  const el=e.target,cod=el.value.trim();
+  e.preventDefault();
+  if(!cod){document.getElementById('pag-prov-q').focus();return;}
+  const p=entPorCodigo(_proveedores,cod);
+  if(p){selProvPago(p.id);_pagIrImporte();}
+  else{el.style.borderColor='var(--D)';document.getElementById('pag-prov').value='';}
+}
+function _pagProvQKey(e){
+  if(e.key!=='Enter')return;   // con la lista abierta, Enter lo maneja la lista (teclado.js)
+  e.preventDefault();
+  if(document.getElementById('pag-prov').value)_pagIrImporte();
 }
 
 function ocultarFormPago(){
@@ -3916,7 +3908,7 @@ function ocultarFormPago(){
   if(btn)btn.style.display='inline-flex';
   // Limpiar campos y estado
   ['pag-importe','pag-concepto'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
-  const prov=document.getElementById('pag-prov');if(prov)prov.value='';
+  _pagProvLimpiar();
   const forma=document.getElementById('pag-forma');if(forma)forma.value='efectivo';
   _chequesSeleccionadosPago=[];
 }
@@ -3924,8 +3916,11 @@ function ocultarFormPago(){
 function renderTesPagos(){
   const q=(document.getElementById('pag-q')?.value||'').toLowerCase();
   const forma=document.getElementById('pag-f-forma')?.value||'';
+  // Proveedor por código o nombre (búsqueda compartida); también CUIT y concepto.
+  const idsProv=q?new Set(buscarEnt(_proveedores,q).map(p=>String(p.id))):null;
+  const soloNum=/^\d+$/.test(q.trim());
   let data=_pagosProv.filter(p=>{
-    if(q&&!((p.proveedor||'').toLowerCase().includes(q)||(p.cuit||'').includes(q)||(p.concepto||'').toLowerCase().includes(q)))return false;
+    if(q&&!(idsProv.has(String(p.proveedor_id))||(!soloNum&&(p.proveedor||'').toLowerCase().includes(q))||(q.trim().length>=3&&(p.cuit||'').includes(q))||(!soloNum&&(p.concepto||'').toLowerCase().includes(q))))return false;
     if(forma&&p.forma!==forma)return false;
     return true;
   });
@@ -4217,7 +4212,7 @@ function seleccionarZonaUniversal(codigoZona) {
         <div onclick="selClienteMovil(${c.id})" 
           style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--brd);cursor:pointer;background:#fff;active:background:var(--PL);">
           <div>
-            <div style="font-size:15px;font-weight:600;">[${c.codigo||c.id}] ${esc(c.nombre.toUpperCase())}</div>
+            <div style="font-size:15px;font-weight:600;">[${(codEnt(c)||'s/c')}] ${esc(c.nombre.toUpperCase())}</div>
             <div style="font-size:12px;color:var(--txt2);">${esc(c.direccion||'')} ${esc(c.localidad||'')} · Tel: ${esc(c.telefono||'—')}</div>
           </div>
           <div style="text-align:right;min-width:80px;">

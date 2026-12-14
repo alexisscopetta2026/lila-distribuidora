@@ -624,7 +624,7 @@ function _renderCargaSidebar(pedidoActualId){
     const clickAttr=remitado?` onclick="verRemito(${p.remito_id})" style="cursor:pointer"`:'';
     return `<div${clickAttr} style="display:flex;gap:4px;align-items:center;padding:4px 4px;border-radius:6px;font-size:11px;margin-bottom:1px;${esActual?'background:var(--PL);font-weight:700':''}">
       <span style="width:14px;flex-shrink:0;text-align:center">${icono}</span>
-      <span style="width:34px;flex-shrink:0;color:var(--txt2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c?.codigo||p.cliente_id||'')}</span>
+      <span style="width:34px;flex-shrink:0;color:var(--txt2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(codEnt(c))}</span>
       <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${remitado?'color:var(--txt2)':''}">${esc(p.cliente)}</span>
       <span style="width:48px;text-align:center;font-size:10px;color:var(--P);flex-shrink:0">${remitado?'R-'+String(p.remito_id).padStart(4,'0'):''}</span>
       <span style="width:56px;text-align:right;flex-shrink:0">${importe!=null?fmt(importe):''}</span>
@@ -671,7 +671,7 @@ function resumenCarga(id){
         <div style="background:var(--PL);padding:8px 12px;display:flex;justify-content:space-between;align-items:center">
           <div>
             <span style="font-weight:700;font-size:14px">${i+1}. ${esc(p.cliente)}</span>
-            <span style="color:var(--PD);font-size:11px;margin-left:6px;font-weight:600">Cód: ${esc(c?.codigo||p.cliente_id||'—')}</span>
+            <span style="color:var(--PD);font-size:11px;margin-left:6px;font-weight:600">Cód: ${esc((codEnt(c)||'—'))}</span>
             <span style="color:var(--txt2);font-size:12px;margin-left:8px">${c?.direccion||'—'} · ${esc(p.localidad||'')}</span>
           </div>
           <span style="font-weight:700;color:var(--PD)">${fmt(p.total)}</span>
@@ -737,7 +737,9 @@ function resumenCarga(id){
 
 // ─── REMITOS ───
 function renderRemitos(){
-  const q=(document.getElementById('rem-q').value||'').toLowerCase();
+  // Dos casilleros: Cliente (código o nombre) y N° de remito (filtros en app.js).
+  const okCli=filtroCliente(document.getElementById('rem-q').value);
+  const okNro=filtroNumero(document.getElementById('rem-nro')?.value);
   const est=document.getElementById('rem-est').value;
   const fd=document.getElementById('rem-fd')?.value||'';
   const fh=document.getElementById('rem-fh')?.value||'';
@@ -749,7 +751,7 @@ function renderRemitos(){
   const fTotal=document.getElementById('rem-f-total')?.value||'';
   let data=_remitos.filter(r=>{
     if(r.anulado)return false;
-    if(q&&!((r.cliente||'').toLowerCase().includes(q)||('r-'+String(r.id).padStart(4,'0')).includes(q)||String(r.id).includes(q)||(r.localidad||'').toLowerCase().includes(q)))return false;
+    if(!okCli(r.cliente_id,r.cliente)||!okNro(r.id))return false;
     if(est==='parcial'){if(!(r.saldo_pendiente>0&&r.saldo_pendiente<r.total&&!r.cobrado))return false;}
     else if(est!==''&&String(r.cobrado)!==est)return false;
     if(fd&&r.fecha<fd)return false;
@@ -836,7 +838,7 @@ function imprimirHojaCarga(){
 
   const bloques = peds.map((p,i)=>{
     const c = _clientes.find(x=>x.id==p.cliente_id)||{};
-    const codCliente = c.codigo||p.cliente_id||'';
+    const codCliente = codEnt(c);
     const filasProd = (p.items || []).map((it, j) => {
       const esPeso = (it.un || '').toLowerCase() === 'kg';
       const peso = it.peso || (esPeso ? it.cant : 0);
@@ -908,7 +910,7 @@ function imprimirHojaRuta(){
     const nroRem=rem?'R-'+String(rem.id).padStart(4,'0'):'';
     return '<tr style="'+(i%2===0?'':'background:#f9f9f9')+'">'
       +'<td style="padding:5px 7px;border:1px solid #ccc;text-align:center;font-size:11px;color:#777">'+(i+1)+'</td>'
-      +'<td style="padding:5px 7px;border:1px solid #ccc;font-weight:600">'+(c.codigo||p.cliente_id||'')+'</td>'
+      +'<td style="padding:5px 7px;border:1px solid #ccc;font-weight:600">'+(codEnt(c))+'</td>'
       +'<td style="padding:5px 7px;border:1px solid #ccc;font-weight:600">'+esc(p.cliente)
         +'<div style="font-size:10px;color:#555;font-weight:400">'+(tel?'📞 '+esc(tel):'')+'</div></td>'
       +'<td style="padding:5px 7px;border:1px solid #ccc;font-weight:700;color:#1a7a52;text-align:center">'+nroRem+'</td>'
@@ -1578,11 +1580,11 @@ function hrFiltrarClientes(){
   const q=(document.getElementById('hr-cli-q').value||'').toLowerCase();
   const drop = document.getElementById('hr-cli-drop');
   const idsEnRuta = new Set(_hrRuta.map(r=>r.cliente_id));
-  const res = _clientes.filter(c=>!idsEnRuta.has(c.id)&&(!q||(c.nombre||'').toLowerCase().includes(q)||(c.zona||'').toLowerCase().includes(q)||(c.localidad||'').toLowerCase().includes(q))).slice(0,30);
+  const res = (q?buscarEnt(_clientes,q,{extra:['zona','localidad']}):_clientes).filter(c=>!idsEnRuta.has(c.id)).slice(0,30);
   drop.style.display = 'block';
   drop.innerHTML = res.length ? res.map(c=>`
     <div style="padding:8px 12px;cursor:pointer;border-bottom:0.5px solid var(--brd)" onmousedown="hrSelCli(${c.id})">
-      <div style="font-weight:600;font-size:13px">${esc(c.nombre)}</div>
+      <div style="font-weight:600;font-size:13px">${codTag(c)}${esc(c.nombre)}</div>
       <div style="font-size:11px;color:var(--txt2)">${esc(c.direccion||'')}${esc(c.localidad?' · '+c.localidad:'')}${c.zona?' · '+(_zonas.find(z=>z.codigo===c.zona)?.descripcion||c.zona):''} ${esc(c.telefono?'· '+c.telefono:'')}</div>
     </div>`).join('') : '<div style="padding:10px;color:var(--txt2);font-size:13px">Sin resultados</div>';
 }
@@ -1973,10 +1975,10 @@ function hrMiRutaFiltrar(){
   const drop=document.getElementById('hr-mia-cli-drop');if(!drop)return;
   if(q.length<1){drop.style.display='none';return;}
   const idsEnRuta=new Set(_hrMiaRutaActual.map(r=>r.cliente_id));
-  const res=_clientes.filter(c=>!idsEnRuta.has(c.id)&&(c.nombre||'').toLowerCase().includes(q)).slice(0,15);
+  const res=buscarEnt(_clientes,q).filter(c=>!idsEnRuta.has(c.id)).slice(0,15);
   drop.innerHTML=res.length?res.map(c=>`
     <div onmousedown="hrMiRutaAgregarCliente(${c.id})" style="padding:12px 14px;cursor:pointer;border-bottom:0.5px solid var(--brd)">
-      <div style="font-weight:600;font-size:14px">${esc(c.nombre)}</div>
+      <div style="font-weight:600;font-size:14px">${codTag(c)}${esc(c.nombre)}</div>
       <div style="font-size:12px;color:var(--txt2)">${esc(c.direccion||'')}${esc(c.localidad?' · '+c.localidad:'')}</div>
     </div>`).join(''):'<div style="padding:12px;color:var(--txt2);font-size:13px">Sin resultados</div>';
   drop.style.display='block';

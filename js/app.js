@@ -740,6 +740,65 @@ function pag(elId,total,cur,fn){
   el.innerHTML=h;
 }
 
+// ─── BÚSQUEDA COMPARTIDA DE CLIENTES Y PROVEEDORES ───
+// Una sola regla en todo el sistema. Los códigos son los mismos de FoxPro.
+//   · Un número busca SOLO por la columna "codigo", NUNCA por el id interno
+//     de la base: hay más de 100 clientes cuyo código es el id de otro
+//     (AGUILERA ROMINA tiene código 508 y AGOSTINI FRANCO tiene id 508).
+//   · Orden de los resultados: código exacto → código que empieza con lo
+//     escrito → nombre (primero los que empiezan así) → teléfono / CUIT
+//     (siempre al final) → otros campos que pida la pantalla (localidad...).
+//   · Quien no tiene código figura "s/c" y solo se encuentra por nombre.
+// entPorCodigo(lista, cod) → el de ese código exacto (o null).
+// buscarEnt(lista, q, {extra:['localidad',...]}) → la lista ordenada.
+// codEnt(x) → su código como texto ('' si no tiene). codTag(x) → etiqueta HTML.
+function codEnt(x){ const c=x?.codigo; return c==null?'':String(c).trim(); }
+function _codNorm(s){ s=String(s??'').trim().toLowerCase(); return /^\d+$/.test(s)?String(Number(s)):s; } // "046" = "46"
+function entPorCodigo(lista, cod){
+  const k=_codNorm(cod); if(!k) return null;
+  return (lista||[]).find(x=>{const c=codEnt(x);return c!==''&&_codNorm(c)===k;})||null;
+}
+function _rankEnt(x, t, k, dig, soloNum, extra){
+  const cod=_codNorm(codEnt(x)), nom=(x.nombre||'').toLowerCase();
+  if(cod&&cod===k) return 0;
+  if(cod&&cod.startsWith(k)) return 1;
+  if(nom.startsWith(t)) return 2;
+  if(nom.includes(t)) return 3;
+  if(dig&&(String(x.telefono||'').replace(/\D/g,'').includes(dig)||String(x.cuit||'').replace(/\D/g,'').includes(dig))) return 4;
+  if(!soloNum&&extra.some(f=>String(x[f]||'').toLowerCase().includes(t))) return 5;
+  return -1;
+}
+function buscarEnt(lista, q, opts){
+  const t=String(q??'').trim().toLowerCase(); if(!t) return [];
+  const k=_codNorm(t), dig=t.replace(/\D/g,''), soloNum=/^\d+$/.test(t), extra=(opts&&opts.extra)||[];
+  const res=[];
+  for(const x of lista||[]){ const r=_rankEnt(x,t,k,dig,soloNum,extra); if(r>=0) res.push([r,x]); }
+  res.sort((a,b)=>a[0]-b[0]
+    ||(a[0]===1?(Number(codEnt(a[1]))||0)-(Number(codEnt(b[1]))||0):0)
+    ||(a[1].nombre||'').localeCompare(b[1].nombre||'','es'));
+  return res.map(e=>e[1]);
+}
+function codTag(x){ const c=codEnt(x); return c?`<span class="ent-cod">${esc(c)}</span>`:'<span class="ent-cod sin">s/c</span>'; }
+
+// Listas de comprobantes (Pedidos, Remitos, NC/ND, Cobros): dos casilleros
+// separados para que un número no se confunda.
+// filtroCliente(q) → función (cliente_id, nombre) que dice si el comprobante
+//   es de un cliente que coincide (código o nombre, con buscarEnt).
+// filtroNumero(q) → función (número) para el "N° de comprobante": los que
+//   empiezan con lo escrito, sin letras ni ceros adelante ("R-0012" = 12).
+function filtroCliente(q){
+  q=String(q||'').trim();
+  if(!q) return ()=>true;
+  const ids=new Set(buscarEnt(_clientes,q).map(c=>String(c.id)));
+  const num=/^\d+$/.test(q), t=q.toLowerCase();
+  return (cid,nombre)=>(cid!=null&&ids.has(String(cid)))||(!num&&(nombre||'').toLowerCase().includes(t));
+}
+function filtroNumero(q){
+  const d=String(q||'').replace(/\D/g,'').replace(/^0+(?=\d)/,'');
+  if(!d) return ()=>true;
+  return n=>n!=null&&String(n).startsWith(d);
+}
+
 // ─── BÚSQUEDA GENÉRICA POR CÓDIGO ───
 // Mapeo: prefijo modal → {selCli, selPro, campoNombre, campoCodPro, campoNomPro, foco siguiente}
 // Nota: se arma en una función (no en un const de nivel superior) porque selCli/selCliNC/selCliCob/selCliRR/selCliND/selPro/selProNC/selProRR
@@ -1006,6 +1065,7 @@ document.addEventListener('click',e=>{
   if(!e.target.closest('#nc-cli-q')&&!e.target.closest('#nc-cli-drop'))hide('nc-cli-drop');
   if(!e.target.closest('#nc-pro-q')&&!e.target.closest('#nc-pro-drop'))hide('nc-pro-drop');
   if(!e.target.closest('#hr-cli-q')&&!e.target.closest('#hr-cli-drop'))hide('hr-cli-drop');
+  if(!e.target.closest('#pag-prov-q')&&!e.target.closest('#pag-prov-drop'))hide('pag-prov-drop');
 });
 
 // ─── ACTUALIZACIÓN EN VIVO ───────────────────────────────────────────────
@@ -1238,6 +1298,20 @@ function actualizarBreadcrumb(p){
   bc.innerHTML = html;
 }
 
+// Al entrar a una pantalla de consulta, el cursor va a su buscador. Salvo que
+// ya se haya abierto un formulario encima (ej. "Nueva nota de crédito" desde
+// el menú abre la pantalla y enseguida el formulario) o que el cursor ya esté
+// en un casillero a la vista.
+function _focoBuscador(id, ms = 100){
+  setTimeout(()=>{
+    if(document.querySelector('.mbg.on'))return;
+    const a=document.activeElement;
+    if(a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)&&a.getClientRects().length)return;
+    const q=document.getElementById(id);
+    if(q&&q.getClientRects().length){q.focus();try{q.select();}catch(x){}}
+  },ms);
+}
+
 function go(p,opts = {}) {
   // Limpiar overlays de confirmación huérfanos: si quedó alguno vivo de un
   // flujo previo (cobro o pedido confirmado), se elimina al navegar a
@@ -1338,7 +1412,7 @@ function go(p,opts = {}) {
     renderVendedorHome();
   }
   if(p==='contabilidad'){contTab(_pendingContTab||'gastos');_pendingContTab=null;}
-  if(p==='nc')renderNCs();
+  if(p==='nc'){renderNCs();_focoBuscador('nc-q');}
   if(p==='hoja-ruta')hrInit();
   if(p==='cuentas'){
   // Filtro de estado según de dónde venga la navegación:
@@ -1350,10 +1424,10 @@ function go(p,opts = {}) {
   if(_ccq) _ccq.value = '';
   _ccPg = 1;
   Promise.all([cargarRemitos(), cargarCobros(), cargarClientes()]).then(()=>{ renderCC(); });
-  setTimeout(()=>{ const q = document.getElementById('cc-q'); if(q) q.focus(); }, 100);
+  _focoBuscador('cc-q');
   }
-  if(p==='clientes'){setTimeout(()=>{const q=document.getElementById('cli-q');if(q)q.focus();},100);}
-  if(p==='productos'){setTimeout(()=>{const q=document.getElementById('pro-q');if(q)q.focus();},100);}
+  if(p==='clientes'){_focoBuscador('cli-q');}
+  if(p==='productos'){_focoBuscador('pro-q');}
   if(p==='carga'){
     // Default: mostrar solo las cargas de HOY. Si el usuario ya tenía fechas
     // puestas, se respetan (por si viene de ver una carga de otro día).
@@ -1367,8 +1441,8 @@ function go(p,opts = {}) {
     }
     renderCargas();
   }
-  if(p==='remitos'){setTimeout(()=>{const q=document.getElementById('rem-q');if(q)q.focus();},100);}
-  if(p==='maestro-proveedores'){setTimeout(()=>{const q=document.getElementById('prov-q');if(q)q.focus();},100);}
+  if(p==='remitos'){_focoBuscador('rem-q');}
+  if(p==='maestro-proveedores'){_focoBuscador('prov-q');}
   if(p==='pedidos'){
     // Filtro de estado según de dónde venga la navegación:
     //   · Con opts.filtroPedidos (KPI del dashboard) → ese valor.
@@ -1387,18 +1461,18 @@ function go(p,opts = {}) {
     if(bv) bv.style.display='none';
     if(bd) bd.style.display=(usuarioActual?.esAdmin||usuarioActual?.rol==='admin')?'inline-flex':'none';
     renderPedidos();
-    setTimeout(()=>{const q=document.getElementById('ped-q');if(q)q.focus();},100);
+    _focoBuscador('ped-q');
   }
   if(p==='listas-precios')initListasPrecios();
   if(p==='maestro-proveedores')renderProveedores();
   if(p==='comisiones')initComisiones();
   if(p==='contrib-zona')initContribZona();
   if(p==='gastos-fijos')initGastosFijos();
-  if(p==='zonas'){renderZonas();setTimeout(()=>{const q=document.getElementById('zona-q');if(q)q.focus();},100);}
+  if(p==='zonas'){renderZonas();_focoBuscador('zona-q');}
   if(p==='importar-historico')initImportarHistorico();
   if(p==='tesoreria')initTesoreria();
   if(p==='cheques')renderChequesCartera();
-  if(p==='compras'){renderComprobantes();setTimeout(()=>{const q=document.getElementById('comp-q');if(q)q.focus();},100);}
+  if(p==='compras'){renderComprobantes();_focoBuscador('comp-q');}
   if(p==='remitos'){const f=document.getElementById('rem-grupo-fecha');if(f&&!f.value)f.value=hoyLocal();}
   // Actualizar sidebar activo
   document.querySelectorAll('.sidebar-item,.sidebar-dash').forEach(b=>b.classList.remove('on'));
@@ -1625,11 +1699,7 @@ function f3Buscar(){
   
   // Clientes
   if(_f3Tab === 'todo' || _f3Tab === 'clientes'){
-    const clis = (_clientes||[]).filter(c=>
-      (c.nombre||'').toLowerCase().includes(q) || 
-      String(c.codigo||'').includes(q) ||
-      (c.telefono||'').includes(q)
-    ).slice(0,8);
+    const clis = buscarEnt(_clientes, q, {extra:['localidad']}).slice(0,8);
     if(clis.length){
       html += '<div style="font-size:11px;font-weight:600;color:var(--txt2);padding:4px 8px;text-transform:uppercase">Clientes</div>';
       clis.forEach(c=>{
@@ -1637,7 +1707,7 @@ function f3Buscar(){
           style="display:flex;justify-content:space-between;align-items:center;padding:9px 12px;border-radius:6px;cursor:pointer"
           onmouseenter="f3Hover(this)" onclick="f3Seleccionar('cliente',${c.id})">
           <div>
-            <div style="font-size:13px;font-weight:600">${esc(c.nombre)}</div>
+            <div style="font-size:13px;font-weight:600">${codTag(c)}${esc(c.nombre)}</div>
             <div style="font-size:11px;color:var(--txt2)">${esc(c.localidad||'')} · ${esc(c.telefono||'')}</div>
           </div>
           <div style="text-align:right">
@@ -1717,7 +1787,7 @@ function f3NavKey(e){
   const items = document.querySelectorAll('.f3-item');
   if(e.key==='ArrowDown'){ e.preventDefault(); _f3Idx=Math.min(_f3Idx+1,items.length-1); }
   else if(e.key==='ArrowUp'){ e.preventDefault(); _f3Idx=Math.max(_f3Idx-1,0); }
-  else if(e.key==='Enter' && _f3Idx>=0){ items[_f3Idx]?.click(); return; }
+  else if(e.key==='Enter' && items.length){ e.preventDefault(); items[_f3Idx>=0?_f3Idx:0]?.click(); return; }   // sin marcar, el primero (el código exacto)
   items.forEach((el,i)=>el.style.background=i===_f3Idx?'var(--bg2)':'');
   items[_f3Idx]?.scrollIntoView({block:'nearest'});
 }
@@ -1729,7 +1799,7 @@ function f3Seleccionar(tipo, id){
     setTimeout(()=>{
       const q = document.getElementById('cli-q');
       const c = (_clientes||[]).find(x=>x.id===id);
-      if(q && c){ q.value=c.nombre; renderClientes(); }
+      if(q && c){ q.value=codEnt(c)||c.nombre; renderClientes(); }
     },300);
   } else if(tipo==='producto'){
     go('productos');
@@ -1741,12 +1811,9 @@ function f3Seleccionar(tipo, id){
   } else if(tipo==='remito'){
     go('remitos');
     setTimeout(()=>{
-      const r = (_remitos||[]).find(x=>x.id===id);
-      const cli = (_clientes||[]).find(c=>c.id===r?.cliente_id);
-      if(cli){
-        const q = document.getElementById('rem-q');
-        if(q){ q.value=cli.nombre; renderRemitos(); }
-      }
+      // El remito elegido, por su número (casillero "N° de remito").
+      const q = document.getElementById('rem-q'), n = document.getElementById('rem-nro');
+      if(q && n){ q.value=''; n.value=id; renderRemitos(); }
     },300);
   }
 }
