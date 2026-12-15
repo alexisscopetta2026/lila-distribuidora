@@ -43,8 +43,8 @@ const DATOS = `(()=>{
   ];
   // Productos: también hay códigos que son el id de otro, y códigos con guion o letras.
   const pro=[
-    {id:9100, codigo:'100',  nombre:'PAPAS AMERICANO X 600'},
-    {id:100,  codigo:'503',  nombre:'CRESPON VACIO NAHUEL'},
+    {id:9100, codigo:'100',  nombre:'PAPAS AMERICANO X 600', proveedor_nom:'PROVEEDOR QUINCE'},
+    {id:100,  codigo:'503',  nombre:'CRESPON VACIO NAHUEL', proveedor_nom:'OTRO PROVEEDOR'},
     {id:9101, codigo:'20-1', nombre:'AJO GRANULADO'},
     {id:9102, codigo:'20',   nombre:'ACEITE GIRASOL 20'},
     {id:9103, codigo:'AB-3', nombre:'BOLSA CAMISETA'},
@@ -248,7 +248,7 @@ try {
 
   console.log('\n── Menú: "Nuevo…" abre el formulario, "Consultar…" la lista ──');
   // Ventas: 1 Nuevo pedido · 2 Consultar pedidos · 3 Cargas · 4 Remito rápido ·
-  //         5 Consultar remitos · 6 Nueva nota de crédito · 7 Consultar NC/ND
+  //         5 Consultar remitos · 6 Nueva nota de crédito · 7 Nueva nota de débito · 8 Consultar NC/ND
   const menu = async (teclas, espera = 700) => { await reiniciar(); for (const k of teclas) { await b.tecla(k); await sleep(250); } await sleep(espera); };
   const estado = () => ev(`({p:document.querySelector('.panel.on')?.id||'', m:[...document.querySelectorAll('.mbg.on')].map(x=>x.id).join(',')})`);
   await menu(['2', '1']); { const e = await estado(), f = await foco(); ver(e.m === 'm-pedido' && f === 'np-cli-cod', `Ventas · 1 Nuevo pedido → formulario abierto, cursor en el código de cliente (${e.m || 'sin ventana'}, ${f})`); }
@@ -258,7 +258,10 @@ try {
   await menu(['2', '6']); { const e = await estado(), f = await foco(); ver(e.m === 'm-nc' && f === 'nc-cli-cod', `Ventas · 6 Nueva nota de crédito → formulario abierto, cursor en el código de cliente (${e.m || 'sin ventana'}, ${f})`); }
   await escribir('508'); await b.tecla('Enter'); await sleep(350);
   ver(await nombreCli(await valor('nc-cli-id')) === 'AGUILERA ROMINA', `   … y escribiendo 508 + Enter elige AGUILERA ROMINA (${await nombreCli(await valor('nc-cli-id'))})`);
-  await menu(['2', '7']); { const e = await estado(), f = await foco(); ver(e.p === 'p-nc' && !e.m && f === 'nc-q', `Ventas · 7 Consultar NC/ND → lista, cursor en el buscador (${e.p}, ${f})`); }
+  await menu(['2', '7']); { const e = await estado(), f = await foco(); ver(e.m === 'm-nd' && f === 'nd-cli-cod', `Ventas · 7 Nueva nota de débito → formulario abierto, cursor en el código de cliente (${e.m || 'sin ventana'}, ${f})`); }
+  await escribir('372'); await b.tecla('Enter'); await sleep(350);
+  ver(await nombreCli(await valor('nd-cli-id')) === 'BIG BURGER', `   … y escribiendo 372 + Enter elige BIG BURGER (${await nombreCli(await valor('nd-cli-id'))})`);
+  await menu(['2', '8']); { const e = await estado(), f = await foco(); ver(e.p === 'p-nc' && !e.m && f === 'nc-q', `Ventas · 8 Consultar NC/ND → lista, cursor en el buscador (${e.p}, ${f})`); }
   await menu(['5', '2'], 1500); { const e = await estado(), f = await foco(); ver(e.p === 'p-tesoreria' && f === 'tco-q', `Tesorería · 2 Consultar cobros → lista de cobros, cursor en el buscador (${e.p}, ${f})`); }
 
   console.log('\n── Al abrir cualquier formulario, el cursor queda en el primer campo ──');
@@ -279,6 +282,43 @@ try {
     const f = await foco();
     ver(f === campo, `${nombre} → cursor en ${f} (esperado ${campo})`);
   }
+  await reiniciar();
+
+  console.log('\n── Filtros por proveedor (Productos y Stock): código o nombre + Enter ──');
+  // Proveedor código 15 = PROVEEDOR QUINCE; OTRO PROVEEDOR tiene id 15 (código 33).
+  await ev(`go('productos'); poblarZonas(); document.getElementById('pro-activo').value='todos'`); await sleep(300);
+  await enfocar('pro-prov-cod'); await escribir('15'); await b.tecla('Enter'); await sleep(250);
+  ver(await valor('pro-prov') === 'PROVEEDOR QUINCE', `Productos · proveedor 15 + Enter → ${await valor('pro-prov')}`);
+  { const f = await filas('pro-tbody'); ver(f.some(x => /PAPAS/.test(x)) && !f.some(x => /CRESPON/.test(x)), `   … la lista trae PAPAS y no CRESPON (${f.length} fila/s)`); }
+  { const o = await ev(`[...document.querySelectorAll('#pro-prov option')].map(o=>o.textContent).find(t=>/QUINCE/.test(t))`);
+    ver(/^15 · PROVEEDOR QUINCE/.test(o || ''), `   … el desplegable muestra el código (${o})`); }
+  await ev(`limpiarFiltrosProductos()`);
+  ver(await valor('pro-prov-cod') === '' && await valor('pro-prov') === '', 'Productos · Limpiar filtros borra el código de proveedor');
+  await ev(`document.getElementById('pro-prov-cod').value='99999'`); await enfocar('pro-prov-cod'); await b.tecla('Enter'); await sleep(200);
+  ver(await valor('pro-prov') === '', 'Productos · un código que no existe no elige ningún proveedor');
+  await ev(`document.getElementById('pro-prov-cod').value=''; limpiarFiltrosProductos()`);
+
+  await reiniciar(); await ev(`go('stock'); iniciarConteo()`); await sleep(400);
+  await enfocar('stock-prov-cod'); await escribir('otro'); await b.tecla('Enter'); await sleep(250);
+  ver(await valor('stock-prov') === 'OTRO PROVEEDOR', `Stock · proveedor "otro" + Enter → ${await valor('stock-prov')}`);
+  await ev(`document.getElementById('stock-prov-cod').value=''`); await enfocar('stock-prov-cod'); await escribir('33'); await b.tecla('Enter'); await sleep(250);
+  ver(await valor('stock-prov') === 'OTRO PROVEEDOR', `Stock · proveedor 33 + Enter → ${await valor('stock-prov')}`);
+
+  console.log('\n── Informes → Gerencial: detalle por cliente con código o nombre ──');
+  await ev(`_gerData={meses:{},productos:{},productosPorMes:{},clientes:{
+    '508':{nombre:'AGUILERA ROMINA',ventas:{Jun:900000},saldos:{Jun:10}},
+    '372':{nombre:'BIG BURGER',ventas:{Jun:500000},saldos:{Jun:20}},
+    '5080':{nombre:'CLIENTE 5080',ventas:{Jun:100000},saldos:{Jun:30}}}};
+    const s=document.getElementById('ger-sel-cliente'); s._data=Object.entries(_gerData.clientes).map(([cod,c])=>({...c,codigo:cod,total_venta:c.ventas.Jun,saldo_jun:c.saldos.Jun,ratio:0}))`);
+  const gerSel = () => ev(`[...document.getElementById('ger-sel-cliente').options].map(o=>o.textContent.split(' — ')[0])`);
+  await ev(`document.getElementById('ger-cli-q').value='372'; gerFiltrarClientes()`);
+  { const o = await gerSel(); ver(o.length === 1 && o[0] === '372 · BIG BURGER', `Gerencial · 372 → ${o.join(' | ')}`); }
+  await ev(`document.getElementById('ger-cli-q').value='508'; gerFiltrarClientes()`);
+  { const o = await gerSel(); ver(o[0] === '508 · AGUILERA ROMINA' && o[1] === '5080 · CLIENTE 5080', `Gerencial · 508 → exacto primero, después los que empiezan con 508 (${o.join(' | ')})`); }
+  await ev(`document.getElementById('ger-cli-q').value='big'; gerFiltrarClientes()`);
+  { const o = await gerSel(); ver(o[0] === '372 · BIG BURGER', `Gerencial · "big" → ${o[0]}`); }
+  await ev(`document.getElementById('ger-cli-q').value=''; gerFiltrarClientes()`);
+  { const o = await gerSel(); ver(o.length === 3, `Gerencial · vacío → todos (hasta 50) (${o.length})`); }
   await reiniciar();
 
   if (b.errores.length) { fallas++; console.log('❌ Errores de JavaScript en la página:\n  ' + b.errores.join('\n  ')); }

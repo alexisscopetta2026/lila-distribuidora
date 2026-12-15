@@ -57,6 +57,8 @@ node pruebas/teclado/prueba_busqueda.mjs
   código exacto → empieza con → nombre → teléfono); los maestros, Cuentas
   corrientes, Listas de precios, y los casilleros separados "Cliente" y
   "N° de comprobante" de Remitos, Pedidos, NC/ND y Cobros.
+- Prueba el casillero "Cód. prov." de los filtros de Productos y Stock, y el
+  "Detalle por cliente" de Informes → Gerencial (código o nombre).
 - Prueba el menú ("Nuevo…" abre el formulario, "Consultar…" la lista) y que
   al abrir cada formulario el cursor quede en el primer campo.
 - Todo en memoria: **no graba nada**.

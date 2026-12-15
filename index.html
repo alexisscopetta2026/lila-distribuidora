@@ -1261,6 +1261,7 @@ body.con-keybar .mbg{bottom:26px}
       <button class="sidebar-item" onclick="go('remito-rapido')" data-p="remito-rapido">⚡ Remito rápido</button>
       <button class="sidebar-item" onclick="go('remitos')" data-p="remitos">🔎 Consultar remitos</button>
       <button class="sidebar-item" onclick="go('nc');abrirNC()" data-p="nc">📋 Nueva nota de crédito</button>
+      <button class="sidebar-item" onclick="go('nc');abrirND()" data-p="nc">⚠️ Nueva nota de débito</button>
       <button class="sidebar-item" onclick="go('nc')" data-p="nc">🔎 Consultar NC/ND</button>
       <button class="sidebar-item" onclick="go('cuentas')" data-p="cuentas">⚖️ Cuentas corrientes</button>
     </div>
@@ -2809,6 +2810,7 @@ body.con-keybar .mbg{bottom:26px}
       <option value="Otros">Otros</option>
     </select>
     
+    <input id="pro-prov-cod" placeholder="Cód. prov." title="Proveedor: código o nombre + Enter" autocomplete="off" onkeydown="filtroProvKey(event,'pro-prov')" style="flex:0 0 90px;">
     <select id="pro-prov" onchange="renderProductos()" style="flex:0 0 170px;">
       <option value="">Proveedor</option>
     </select>
@@ -3171,6 +3173,7 @@ body.con-keybar .mbg{bottom:26px}
         <option value="LACTEOS">Lácteos</option>
         <option value="OTROS">Otros</option>
       </select>
+      <input id="stock-prov-cod" placeholder="Cód. prov." title="Proveedor: código o nombre + Enter" autocomplete="off" onkeydown="filtroProvKey(event,'stock-prov')" style="flex:0 0 90px;">
       <select id="stock-prov" onchange="filtrarConteo()" style="flex:0 0 200px;">
         <option value="">Todos los proveedores</option>
       </select>
@@ -4323,6 +4326,7 @@ body.con-keybar .mbg{bottom:26px}
       <!-- Detalle cliente -->
       <div class="card" style="margin-bottom:12px">
         <div style="font-weight:600;font-size:13px;margin-bottom:8px">Detalle por cliente</div>
+        <input id="ger-cli-q" placeholder="Cliente (código o nombre)…" autocomplete="off" oninput="gerFiltrarClientes()" onkeydown="_gerCliQKey(event)" style="width:100%;margin-bottom:6px;font-size:13px">
         <select id="ger-sel-cliente" style="width:100%;margin-bottom:10px;font-size:13px" onchange="gerUpdateDetalle()"></select>
         <div style="display:flex;gap:6px;margin-bottom:8px">
           <button class="btn sm" id="ger-tab-saldo" onclick="gerVista('saldo',this)" style="background:var(--P);color:#fff">Saldo</button>
@@ -5703,21 +5707,21 @@ body.con-keybar .mbg{bottom:26px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="js/app.js?v=20261213-05"></script>
-<script src="js/maestros.js?v=20261213-05"></script>
-<script src="js/ventas.js?v=20261213-05"></script>
-<script src="js/tesoreria.js?v=20261213-05"></script>
-<script src="js/contabilidad.js?v=20261213-05"></script>
-<script src="js/informes.js?v=20261213-05"></script>
-<script src="js/inf_productos.js?v=20261213-05"></script>
-<script src="js/logistica.js?v=20261213-05"></script>
-<script src="js/movil_header_observer.js?v=20261213-05"></script>
-<script src="js/instalar_app.js?v=20261213-05"></script>
-<script src="js/informe_fondos.js?v=20261213-05"></script>
-<script src="js/foxpro.js?v=20261213-05"></script>
+<script src="js/app.js?v=20261214-01"></script>
+<script src="js/maestros.js?v=20261214-01"></script>
+<script src="js/ventas.js?v=20261214-01"></script>
+<script src="js/tesoreria.js?v=20261214-01"></script>
+<script src="js/contabilidad.js?v=20261214-01"></script>
+<script src="js/informes.js?v=20261214-01"></script>
+<script src="js/inf_productos.js?v=20261214-01"></script>
+<script src="js/logistica.js?v=20261214-01"></script>
+<script src="js/movil_header_observer.js?v=20261214-01"></script>
+<script src="js/instalar_app.js?v=20261214-01"></script>
+<script src="js/informe_fondos.js?v=20261214-01"></script>
+<script src="js/foxpro.js?v=20261214-01"></script>
 <!-- Barra de teclas de la compu (la llena js/teclado.js) -->
 <div id="keybar" aria-hidden="true"></div>
-<script src="js/teclado.js?v=20261213-05"></script>
+<script src="js/teclado.js?v=20261214-01"></script>
 
 <!-- ── Bottom sheet: edición de pedido móvil ── -->
 <div id="epm-backdrop"

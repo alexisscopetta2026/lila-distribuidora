@@ -797,6 +797,41 @@ function filtroCliente(q){
   const num=/^\d+$/.test(q), t=q.toLowerCase();
   return (cid,nombre)=>(cid!=null&&ids.has(String(cid)))||(!num&&(nombre||'').toLowerCase().includes(t));
 }
+// Filtros por proveedor de Productos y Stock: el desplegable filtra por el
+// nombre del proveedor que tiene cada producto. Las opciones muestran el
+// código del proveedor, y el casillero de al lado acepta código o nombre + Enter.
+function _provPorNombre(nom){
+  const k=String(nom||'').trim().toLowerCase();
+  return (_proveedores||[]).find(p=>(p.nombre||'').trim().toLowerCase()===k)||null;
+}
+function opcionesProv(sel, nombres, textoTodos){
+  if(!sel) return;
+  const actual=sel.value;
+  sel.innerHTML='<option value="">'+esc(textoTodos)+'</option>'+nombres.map(n=>{
+    const c=codEnt(_provPorNombre(n));
+    return '<option value="'+esc(n)+'">'+(c?esc(c)+' · ':'')+esc(n)+'</option>';
+  }).join('');
+  if(actual&&nombres.includes(actual)) sel.value=actual;
+}
+function filtroProvKey(e, selId){
+  if(e.key!=='Enter'&&!(e.key==='Tab'&&e.target.value.trim())) return;
+  const inp=e.target, sel=document.getElementById(selId); if(!sel) return;
+  const val=inp.value.trim();
+  if(e.key==='Enter') e.preventDefault();
+  let nombre='';
+  if(val){
+    // Un número va solo por código exacto; con letras, el primero de la búsqueda.
+    const p=entPorCodigo(_proveedores,val)||(/^\d+$/.test(val)?null:buscarEnt(_proveedores,val)[0]);
+    const opts=[...sel.options].map(o=>o.value).filter(Boolean);
+    if(p) nombre=opts.find(o=>o.trim().toLowerCase()===(p.nombre||'').trim().toLowerCase())||'';
+    if(!nombre&&!/^\d+$/.test(val)) nombre=opts.find(o=>o.toLowerCase().includes(val.toLowerCase()))||'';
+    inp.style.borderColor=nombre?'':'var(--D)';
+    if(!nombre) return;
+  } else inp.style.borderColor='';
+  sel.value=nombre;
+  sel.dispatchEvent(new Event('change'));
+}
+
 function filtroNumero(q){
   const d=String(q||'').replace(/\D/g,'').replace(/^0+(?=\d)/,'');
   if(!d) return ()=>true;

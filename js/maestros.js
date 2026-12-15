@@ -128,8 +128,7 @@ function poblarZonas(){
   const selProv=document.getElementById('pro-prov');
   if(selProv){
     const provs=[...new Set(_productos.map(p=>p.proveedor_nom||'').filter(Boolean))].sort();
-    selProv.innerHTML='<option value="">Todos los proveedores</option>';
-    provs.forEach(pv=>{const o=document.createElement('option');o.value=pv;o.textContent=pv;selProv.appendChild(o);});
+    opcionesProv(selProv,provs,'Todos los proveedores');   // muestra el código del proveedor
   }
 }
 
@@ -496,6 +495,7 @@ function limpiarFiltrosProductos() {
   document.getElementById('pro-q').value = '';
   document.getElementById('pro-cat').value = '';
   document.getElementById('pro-prov').value = '';
+  const pc=document.getElementById('pro-prov-cod'); if(pc){pc.value='';pc.style.borderColor='';}
   document.getElementById('pro-activo').value = 'activos';
   document.getElementById('pro-f-stock').value = '';
   renderProductos();
@@ -774,6 +774,7 @@ function limpiarFiltrosStock() {
   document.getElementById('stock-q').value = '';
   document.getElementById('stock-cat').value = '';
   document.getElementById('stock-prov').value = '';
+  const sc=document.getElementById('stock-prov-cod'); if(sc){sc.value='';sc.style.borderColor='';}
   document.getElementById('stock-rubro').value = '';
   filtrarConteo();
 }

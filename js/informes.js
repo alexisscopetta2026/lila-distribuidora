@@ -413,12 +413,13 @@ function renderGerencial() {
   }
 
   // Top clientes
-  const clientesArr = Object.values(_gerData.clientes).map(c => {
+  // El código es la clave que viene de FoxPro: se guarda para buscar por código.
+  const clientesArr = Object.entries(_gerData.clientes).map(([cod,c]) => {
     const tv = Object.values(c.ventas).reduce((a,b)=>a+b,0);
     const saldoJun = c.saldos['Jun'] || c.saldos['May'] || 0;
     const promMes = tv / Math.max(Object.keys(c.ventas).length, 1);
     const ratio = promMes > 0 ? saldoJun/promMes : 0;
-    return {...c, total_venta:tv, saldo_jun:saldoJun, ratio};
+    return {...c, codigo:cod, total_venta:tv, saldo_jun:saldoJun, ratio};
   }).filter(c=>c.total_venta>0).sort((a,b)=>b.total_venta-a.total_venta);
 
   const top15 = clientesArr.slice(0,15);
@@ -456,13 +457,10 @@ function renderGerencial() {
     </div>`;
   }).join('');
 
-  // Select clientes
+  // Select clientes (sin búsqueda: los 50 que más venden; con búsqueda: código o nombre)
   const sel = document.getElementById('ger-sel-cliente');
-  sel.innerHTML = clientesArr.slice(0,50).map((c,i) =>
-    `<option value="${i}">${esc(c.nombre)} — venta ${fmt(c.total_venta)} · saldo ${fmt(c.saldo_jun)} · ratio ${c.ratio.toFixed(1)}x</option>`
-  ).join('');
   sel._data = clientesArr;
-  gerUpdateDetalle();
+  gerFiltrarClientes();
 
   // Top productos
   const topProd = Object.entries(_gerData.productos)
@@ -484,6 +482,23 @@ function renderGerencial() {
           y:{ticks:{color:textColor,font:{size:9}},grid:{display:false}}}}
     });
   }
+}
+
+// Detalle por cliente: el casillero busca con la búsqueda compartida
+// (código exacto → empieza con → nombre). Vacío muestra los 50 que más venden.
+function gerFiltrarClientes() {
+  const sel = document.getElementById('ger-sel-cliente');
+  if(!sel||!sel._data) return;
+  const q = (document.getElementById('ger-cli-q')?.value||'').trim();
+  const lista = q ? buscarEnt(sel._data, q) : sel._data.slice(0,50);
+  sel.innerHTML = lista.length ? lista.map(c =>
+    `<option value="${sel._data.indexOf(c)}">${esc(c.codigo||'s/c')} · ${esc(c.nombre)} — venta ${fmt(c.total_venta)} · saldo ${fmt(c.saldo_jun)} · ratio ${c.ratio.toFixed(1)}x</option>`
+  ).join('') : '<option value="">Sin coincidencias</option>';
+  gerUpdateDetalle();
+}
+
+function _gerCliQKey(e) {
+  if(e.key==='Enter'){ e.preventDefault(); document.getElementById('ger-sel-cliente')?.focus(); }
 }
 
 function gerVista(v, btn) {
@@ -769,8 +784,7 @@ function iniciarConteo(){
   // Poblar proveedor selector
   const provs=[...new Set(_productos.map(p=>p.proveedor_nom).filter(Boolean))].sort();
   const sel=document.getElementById('stock-prov');
-  sel.innerHTML='<option value="">Todos los proveedores</option>';
-  provs.forEach(pv=>{const o=document.createElement('option');o.value=pv;o.textContent=pv;sel.appendChild(o);});
+  opcionesProv(sel,provs,'Todos los proveedores');   // muestra el código del proveedor
   
   renderConteo();
 }
