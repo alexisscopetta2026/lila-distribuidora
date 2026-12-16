@@ -509,6 +509,7 @@ async function emitirRemitos(cargaId){
     // recibieron remito nuevo (los salteados se borraron del acumulador).
     for(const [cliId,ac] of Object.entries(acumCliente)){
       const c=_clientes.find(x=>x.id==cliId);
+      await _releer('clientes',[c]);
       if(c)await sb.from('clientes').update({saldo:(c.saldo||0)+ac.total,total_comprado:(c.total_comprado||0)+ac.comprado,ultimo_remito:hoy}).eq('id',c.id);
     }
 
@@ -770,7 +771,7 @@ function renderRemitos(){
     const parcial=!r.cobrado&&r.saldo_pendiente>0&&r.saldo_pendiente<r.total;
     const cobBadge=r.cobrado?'<span class="b bP">Cobrado</span>':parcial?`<span class="b bW" title="Saldo: ${fmt(r.saldo_pendiente)}">Parcial</span>`:'<span class="b" style="background:var(--bg2);color:var(--txt2)">Pendiente</span>';
     return `<tr>
-    <td style="font-weight:600;color:var(--P)">R-${String(r.id).padStart(4,'0')}</td>
+    <td style="font-weight:600;color:var(--P)">${lk('remito/'+r.id,'R-'+String(r.id).padStart(4,'0'))}</td>
     <td>${r.fecha}</td><td style="font-weight:500">${esc(r.cliente)}</td><td>${esc(r.localidad||'')}</td>
     <td>${(r.items||[]).length}</td><td style="font-weight:600">${fmt(r.total)}</td>
     <td>${cobBadge}</td>
@@ -808,16 +809,20 @@ function verRemito(id){
   const _an=document.getElementById('m-ver-anular');
   if(_an){_an.style.display=(!r.cobrado&&!r.anulado)?'inline-flex':'none';}
   document.getElementById('m-ver-body').innerHTML=detalleHTML(r,true);
+  _rutaDetalle('m-ver','remito/'+r.id);
   document.getElementById('m-ver').classList.add('on');
 }
 
 async function anularRemito(){
   if(!_remActual)return;
   const r=_remActual;
+  await _releer('remitos',[r]);
+  if(r.anulado){toast('Este remito ya estaba anulado','err');return;}
   if(r.cobrado){toast('No se puede anular un remito ya cobrado','err');return;}
   if(!confirm(`¿Anular Remito R-${String(r.id).padStart(4,'0')} de ${esc(r.cliente)}?\nSe revertirá el saldo del cliente.`))return;
   await sb.from('remitos').update({anulado:true}).eq('id',r.id);
   const c=_clientes.find(x=>x.id===r.cliente_id);
+  await _releer('clientes',[c]);
   if(c){const ns=Math.max(0,(c.saldo||0)-r.total);const nc=Math.max(0,(c.total_comprado||0)-r.total);await sb.from('clientes').update({saldo:ns,total_comprado:nc}).eq('id',c.id);}
   if(r.pedido_id)await sb.from('pedidos').update({estado:'pendiente',remito_id:null}).eq('id',r.pedido_id);
   cerrar('m-ver');

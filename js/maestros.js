@@ -183,7 +183,7 @@ function renderClientes(){
     return `
     <tr style="${!activo ? 'opacity:0.7;' : ''}">
       <td style="color:var(--txt2);font-size:12px;text-align:center;font-variant-numeric:tabular-nums">${esc(codEnt(c)||'s/c')}</td>
-      <td style="font-weight:600">${c.nombre}</td>
+      <td style="font-weight:600">${lk(_rutaEnt('cliente',c),c.nombre)}</td>
       <td>${c.localidad||'—'}</td>
       <td>${c.telefono||'—'}</td>
       <td><span class="b bA">${(_zonas.find(z=>z.codigo===c.zona)?.descripcion||c.zona)||'-'}</span></td>
@@ -404,6 +404,9 @@ async function guardarCliente(){
   
   try {
     if(editId){
+      // Si no se tocó el saldo, no se manda: pudo cambiar en otra pestaña con la ficha abierta.
+      const sal=document.getElementById('cli-saldo');
+      if(_pestActiva()&&sal.value===sal.dataset.inicial)delete obj.saldo;
       await sb.from('clientes').update(obj).eq('id', editId);
       toast('✅ Cliente actualizado correctamente');
     } else {
@@ -538,7 +541,7 @@ function renderProductos(){
     const esActivo=p.activo!==false;
     return `<tr${esActivo?'':' style="opacity:0.55"'}>
       <td style="color:var(--txt2);font-size:11px">${p.codigo||''}</td>
-      <td style="font-weight:600">${esc(p.nombre)}${esActivo?'':' <span class="b" style="background:var(--D30);color:var(--D);font-size:10px">INACTIVO</span>'}</td>
+      <td style="font-weight:600">${lk(_rutaEnt('producto',p),esc(p.nombre))}${esActivo?'':' <span class="b" style="background:var(--D30);color:var(--D);font-size:10px">INACTIVO</span>'}</td>
       <td style="font-size:11px;color:var(--txt2)">${esc(p.proveedor_nom||'')}</td>
       <td style="font-size:12px;color:var(--txt2)">${p.unidad ? badgeUnidad(p.unidad) : '—'}</td>
       <td style="font-size:12px">${fmt(costo)}</td>
@@ -685,6 +688,7 @@ function abrirProducto(){
   document.getElementById('pro-nom-drop').style.display='none';
   
   _poblarProvHabModal('');
+  _rutaDetalle('m-producto',null);
   document.getElementById('m-producto').classList.add('on');
 }
 
@@ -719,6 +723,8 @@ function editarProducto(id){
   nomInput.setAttribute('onfocus', 'dropProNombreModal()');
   
   document.getElementById('pro-nom-drop').style.display='none';
+  ['pro-stock','pro-costo','pro-precio'].forEach(i=>{const e=document.getElementById(i);e.dataset.inicial=e.value;});
+  _rutaDetalle('m-producto',_rutaEnt('producto',p));
   document.getElementById('m-producto').classList.add('on');
 }
 
@@ -821,6 +827,8 @@ async function guardarProducto(){
   
   try {
     if(editId){ 
+      // Stock, costo y precio que no se tocaron no se mandan: pudieron cambiar en otra pestaña con la ficha abierta.
+      if(_pestActiva())['stock','costo','precio'].forEach(k=>{const e=document.getElementById('pro-'+k);if(e.value===e.dataset.inicial)delete obj[k];});
       await sb.from('productos').update(obj).eq('id', editId); 
     } else { 
       await sb.from('productos').insert(obj); 
@@ -872,9 +880,11 @@ function guardarClienteListaMap(){
 // ═══════════════════════════════════════════════════════════════
 // LISTAS DE PRECIOS
 // ═══════════════════════════════════════════════════════════════
+let _pendingLpTab=null;   // solapa pedida por la dirección (#/listas-precios/clientes)
 async function initListasPrecios(){
+  _rutaAlCambiarSub('lp',_pendingLpTab||'listas');
   await cargarListasPrecios();
-  lpTab('listas');
+  lpTab(_pendingLpTab||'listas');_pendingLpTab=null;
   _lpPoblarSelects();
 }
 
@@ -1221,7 +1231,7 @@ function renderProveedores(){
   if(!tbody) return;
   tbody.innerHTML = data.length ? data.map(p => `<tr>
     <td style="color:var(--txt2);font-size:12px;text-align:center;font-variant-numeric:tabular-nums">${esc(codEnt(p)||'s/c')}</td>
-    <td style="font-weight:600">${esc(p.nombre)}</td>
+    <td style="font-weight:600">${lk(_rutaEnt('proveedor',p),esc(p.nombre))}</td>
     <td style="color:var(--txt2)">${p.cuit||'—'}</td>
     <td>${esc(p.contacto||'—')}</td>
     <td>${esc(p.telefono||'—')}</td>

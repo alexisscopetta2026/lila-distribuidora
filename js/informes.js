@@ -593,15 +593,17 @@ function renderDash(){
 }
 
 // ─── INFORMES ───
+let _pendingInfTab=null;   // solapa pedida por la dirección (#/informes/gerencial)
 function initInformes(){
-  infTab('ventas');
+  const tabIni=_pendingInfTab||'ventas';_pendingInfTab=null;
+  infTab(tabIni);
   const hoy=hoyLocal();
   const hace30=new Date(Date.now()-30*864e5).toISOString().split('T')[0];
   ['inf-desde','inf-vd-desde','inf-com-desde','desc-cli-desde','desc-pro-desde','desc-ctdo-desde'].forEach(id=>{const el=document.getElementById(id);if(el&&!el.value)el.value=hace30;});
   ['inf-hasta','inf-vd-hasta','inf-com-hasta','desc-cli-hasta','desc-pro-hasta','desc-ctdo-hasta'].forEach(id=>{const el=document.getElementById(id);if(el&&!el.value)el.value=hoy;});
   ['cmgp-desde','cmgc-desde'].forEach(id=>{const el=document.getElementById(id);if(el&&!el.value)el.value=hace30;});
   ['cmgp-hasta','cmgc-hasta'].forEach(id=>{const el=document.getElementById(id);if(el&&!el.value)el.value=hoy;});
-  setTimeout(()=>{const btn=document.getElementById('inf-tab-ventas');if(btn)btn.focus();},50);
+  setTimeout(()=>{const btn=document.getElementById('inf-tab-'+tabIni);if(btn)btn.focus();},50);
 }
 
 async function informeVentas(){

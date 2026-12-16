@@ -77,7 +77,7 @@ function renderPedidos(){
   tbody.innerHTML = data.map(p => {
     const items = (p.items || []).length;
     return `<tr onclick="verPedido(${p.id})" style="cursor:pointer">
-      <td style="font-weight:700;color:var(--A)">#${p.id}</td>
+      <td style="font-weight:700;color:var(--A)">${lk('pedido/'+p.id,'#'+p.id)}</td>
       <td style="font-size:12px;color:var(--txt2);white-space:nowrap">${p.fecha||''}</td>
       <td style="font-weight:600">${esc(p.cliente)}</td>
       <td style="font-size:12px;color:var(--txt2)">${esc(p.localidad||'')}</td>
@@ -112,6 +112,7 @@ function verPedido(id){
   document.getElementById('m-ver-title').textContent='Pedido #'+p.id+' — '+p.cliente;
   document.getElementById('m-ver-body').innerHTML=detalleHTML(p,false);
   document.getElementById('m-ver-print').style.display='none';
+  _rutaDetalle('m-ver','pedido/'+p.id);
   document.getElementById('m-ver').classList.add('on');
 }
 
@@ -138,6 +139,7 @@ function abrirPedido(){
   const btn = document.getElementById('np-toggle-items');
   if (lista) lista.style.display = '';
   if (btn) btn.innerHTML = '▼ Ocultar';
+  _rutaDetalle('m-pedido','pedido/nuevo');
   document.getElementById('m-pedido').classList.add('on');
 }
 
@@ -1241,6 +1243,7 @@ function limpiarRR(){
 }
 
 async function descontarStock(items){
+  await _releer('productos',items.map(it=>_productos.find(p=>p.id===(it.id||it.producto_id))));
   for(const it of items){
     if(!(it.cant>0))continue;
     const prod=_productos.find(p=>p.id===(it.id||it.producto_id));
@@ -1310,6 +1313,7 @@ async function emitirRemitoRapido(){
     return a+(bruto-neto);
   },0);
   // Actualizar CC cliente
+  await _releer('clientes',[c]);
   await sb.from('clientes').update({
     saldo:(c?.saldo||0)+tot,
     total_comprado:(c?.total_comprado||0)+tot,
@@ -1910,6 +1914,7 @@ function abrirNC(opts){
   ['nc-historial-precio','nc-precio-aviso','nc-rp-carga'].forEach(id=>{const el=_ncEl(id);if(el)el.style.display='none';});
   ncSetModo('factura');
   toggleNCItems();
+  _rutaDetalle('m-nc','nc/nueva');
   _ncEl('m-nc').classList.add('on');
   _ncEl('m-nc').querySelector('.mb').scrollTop=0;
   if(opts.clienteId){
@@ -1964,6 +1969,7 @@ async function guardarNC(){
 
   // Saldo del cliente: sin tope en 0. Si lo devuelto supera lo que debía
   // (ej. el remito ya estaba cobrado), la diferencia queda como saldo a favor.
+  await _releer('clientes',[c]);
   const saldoNuevo=c?Math.round(((c.saldo||0)-imp)*100)/100:0;
   if(c){await sb.from('clientes').update({saldo:saldoNuevo}).eq('id',c.id);}
 
@@ -1971,6 +1977,7 @@ async function guardarNC(){
   if(remito_id){
     const rem=_remitos.find(r=>r.id===remito_id);
     if(rem){
+      await _releer('remitos',[rem]);
       const nuevoSaldo=Math.max(0,Math.round((_ncSaldoRem(rem)-imp)*100)/100);
       await sb.from('remitos').update({saldo_pendiente:nuevoSaldo,cobrado:nuevoSaldo<=0}).eq('id',remito_id);
     }
@@ -1981,6 +1988,7 @@ async function guardarNC(){
     for(const it of _ncItems){
       const prod=_productos.find(p=>p.id===it.id);
       if(prod){
+        await _releer('productos',[prod]);
         await sb.from('productos').update({stock:(prod.stock||0)+it.cant}).eq('id',prod.id);
       }
     }
@@ -2068,6 +2076,7 @@ function abrirND(){
   const fecha=document.getElementById('nd-fecha');if(fecha)fecha.value=hoyLocal();
   const motivo=document.getElementById('nd-motivo');if(motivo)motivo.value='interes';
   const saldo=document.getElementById('nd-cli-saldo');if(saldo)saldo.textContent='—';
+  _rutaDetalle('m-nd','nd/nueva');
   document.getElementById('m-nd').classList.add('on');
   setTimeout(()=>document.getElementById('nd-cli-cod')?.focus(),100);
 }
@@ -2110,6 +2119,7 @@ async function guardarND(){
   if(error){alert('Error: '+error.message);return;}
 
   // Incrementar saldo del cliente
+  await _releer('clientes',[c]);
   if(c){await sb.from('clientes').update({saldo:(c.saldo||0)+imp}).eq('id',c.id);}
 
   cerrar('m-nd');
@@ -3345,6 +3355,7 @@ function editarPedidoMovil(pedId){
 }
 
 function editarPedidoPC(p) {
+  _rutaDetalle('m-pedido', null);
   console.log('📝 Editando pedido PC:', p.id, p.cliente);
   
   // Limpiar estado anterior

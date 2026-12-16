@@ -28,7 +28,7 @@
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); // iPadOS
   const esCelular = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-    || window.innerWidth <= 768;
+    || (window.innerWidth <= 768 && !_esComputadora());
 
   function yaInstalada() {
     return window.matchMedia('(display-mode: standalone)').matches

@@ -656,6 +656,14 @@ async function guardarCobro(){
   const wrapImp=document.getElementById('cob-imputar-wrap');
   const imputarYa=wrapImp&&wrapImp.style.display!=='none'&&!!document.getElementById('cob-imputar-ya')?.checked;
 
+  // Compu: si mientras tanto el remito se cobró (en otra pestaña u otra compu), no cobrarlo de nuevo.
+  if(_pestActiva()&&imputaciones.length){
+    const rems=imputaciones.map(i=>_remitos.find(r=>r.id===i.remito_id));
+    await _releer('remitos',rems);
+    const mal=imputaciones.find((i,n)=>rems[n]&&(rems[n].cobrado||rems[n].anulado||(rems[n].saldo_pendiente>0&&i.monto>rems[n].saldo_pendiente+0.01)));
+    if(mal){alert(`⚠️ El remito R-${String(mal.remito_id).padStart(4,'0')} cambió mientras cargabas este cobro (se cobró, se anuló o debe menos).\n\nNo se grabó nada. Volvé a elegir el cliente para ver lo que debe ahora.`);reactivar();return;}
+  }
+
   const {data:nuevoCobro,error:cobErr}=await sb.from('cobros').insert({
     cliente_id:parseInt(cid),cliente:c?.nombre||'?',
     fecha:document.getElementById('cob-fecha').value,
@@ -685,11 +693,13 @@ async function guardarCobro(){
     for(const impu of imputaciones){
       const rem=_remitos.find(r=>r.id===impu.remito_id);
       if(rem){
+        await _releer('remitos',[rem]);
         const nuevoSaldoRem=Math.max(0,(rem.saldo_pendiente!=null?rem.saldo_pendiente:rem.total)-impu.monto);
         await sb.from('remitos').update({saldo_pendiente:nuevoSaldoRem,cobrado:nuevoSaldoRem<=0,forma_cobro:nuevoSaldoRem<=0?(formas.join('+')||'efectivo'):rem.forma_cobro}).eq('id',rem.id);
       }
     }
     if(c){
+      await _releer('clientes',[c]);
       const nuevoSaldoCli=Math.max(0,(c.saldo||0)-imp);
       await sb.from('clientes').update({saldo:nuevoSaldoCli}).eq('id',c.id);
     }
@@ -764,6 +774,7 @@ async function rechazarTransf(id){
 async function validarCobro(id){
   if(!await _confirmar('¿Validar este cobro? Se descontará el saldo del cliente y sus remitos.', {titulo:'Validar cobro', textoOk:'Validar'}))return;
   const cob=_cobros.find(x=>x.id===id);if(!cob)return;
+  if(_pestActiva()){await _releer('cobros',[cob]);if((cob.estado_rendicion||'pendiente')!=='pendiente'){toast('Este cobro ya estaba '+cob.estado_rendicion,'warn');renderRendicion();renderCobros();return;}}
   const {error}=await sb.from('cobros').update({estado_rendicion:'validado'}).eq('id',id);
   if(error){toast('Error al validar cobro: '+error.message,'err');return;}
   // Aplicar saldo a remitos imputados
@@ -771,6 +782,7 @@ async function validarCobro(id){
   for(const imp of imps){
     const rem=_remitos.find(r=>r.id===imp.remito_id);
     if(rem){
+      await _releer('remitos',[rem]);
       const nuevoSaldo=Math.max(0,(rem.saldo_pendiente!=null?rem.saldo_pendiente:rem.total)-imp.monto);
       await sb.from('remitos').update({saldo_pendiente:nuevoSaldo,cobrado:nuevoSaldo<=0,forma_cobro:nuevoSaldo<=0?(cob.forma||'efectivo'):rem.forma_cobro}).eq('id',rem.id);
     }
@@ -778,6 +790,7 @@ async function validarCobro(id){
   // Aplicar saldo al cliente
   const cli=_clientes.find(x=>x.id===cob.cliente_id||(cob.cliente&&x.nombre&&x.nombre.trim().toLowerCase()===cob.cliente.trim().toLowerCase()));
   if(cli){
+    await _releer('clientes',[cli]);
     const nuevoSaldo=Math.max(0,(cli.saldo||0)-cob.importe);
     await sb.from('clientes').update({saldo:nuevoSaldo}).eq('id',cli.id);
   }
@@ -790,6 +803,11 @@ async function rechazarCobro(id){
   if(!await _confirmar('¿Rechazar este cobro?', {titulo:'Rechazar cobro', textoOk:'Rechazar'}))return;
   const cob=_cobros.find(x=>x.id===id);if(!cob)return;
   const imps=Array.isArray(cob.imputaciones)?cob.imputaciones:[];
+  if(_pestActiva()){
+    await _releer('cobros',[cob]);
+    if(cob.estado_rendicion==='rechazado'){toast('Este cobro ya estaba rechazado','warn');renderRendicion();renderCobros();return;}
+    await _releer('remitos',imps.map(i=>_remitos.find(r=>r.id===i.remito_id)));
+  }
   const remImpactados=imps.map(imp=>_remitos.find(r=>r.id===imp.remito_id)).filter(r=>r&&r.cobrado);
   const yaImpacto=remImpactados.length>0||cob.estado_rendicion==='validado';
   const {error}=await sb.from('cobros').update({estado_rendicion:'rechazado'}).eq('id',id);
@@ -804,6 +822,7 @@ async function rechazarCobro(id){
     }
     const cli=_clientes.find(x=>x.id===cob.cliente_id||(cob.cliente&&x.nombre&&x.nombre.trim().toLowerCase()===cob.cliente.trim().toLowerCase()));
     if(cli){
+      await _releer('clientes',[cli]);
       const saldoRevertido=(cli.saldo||0)+cob.importe;
       await sb.from('clientes').update({saldo:saldoRevertido}).eq('id',cli.id);
     }
@@ -1250,13 +1269,14 @@ async function aprobarTodoRendicion(ids){
   // que si no se pisa una imputación a la siguiente.
   const saldoRemCorriente={},saldoCliCorriente={};
   for(const id of ids){
-    const cob=_cobros.find(x=>x.id===id);if(!cob||cob.estado_rendicion!=='pendiente')continue;
+    const cob=_cobros.find(x=>x.id===id);await _releer('cobros',[cob]);if(!cob||cob.estado_rendicion!=='pendiente')continue;
     const {error}=await sb.from('cobros').update({estado_rendicion:'validado'}).eq('id',id);
     if(error){err++;continue;}
     const imps=Array.isArray(cob.imputaciones)?cob.imputaciones:[];
     for(const imp of imps){
       const rem=_remitos.find(r=>r.id===imp.remito_id);
       if(rem){
+        if(!(rem.id in saldoRemCorriente)){await _releer('remitos',[rem]);}
         if(!(rem.id in saldoRemCorriente))saldoRemCorriente[rem.id]=rem.saldo_pendiente!=null?rem.saldo_pendiente:rem.total;
         const nuevoSaldo=Math.max(0,saldoRemCorriente[rem.id]-imp.monto);
         saldoRemCorriente[rem.id]=nuevoSaldo;
@@ -1265,6 +1285,7 @@ async function aprobarTodoRendicion(ids){
     }
     const cli=_clientes.find(x=>x.id===cob.cliente_id||(cob.cliente&&x.nombre&&x.nombre.trim().toLowerCase()===cob.cliente.trim().toLowerCase()));
     if(cli){
+      if(!(cli.id in saldoCliCorriente)){await _releer('clientes',[cli]);}
       if(!(cli.id in saldoCliCorriente))saldoCliCorriente[cli.id]=cli.saldo||0;
       const nuevoSaldo=Math.max(0,saldoCliCorriente[cli.id]-cob.importe);
       saldoCliCorriente[cli.id]=nuevoSaldo;
@@ -1286,7 +1307,7 @@ async function rechazarTodoRendicion(ids){
   // no pisar la reversión de un cobro con la del siguiente en el mismo lote.
   const saldoRemCorriente={},saldoCliCorriente={};
   for(const id of ids){
-    const cob=_cobros.find(x=>x.id===id);if(!cob||cob.estado_rendicion==='rechazado')continue;
+    const cob=_cobros.find(x=>x.id===id);await _releer('cobros',[cob]);if(!cob||cob.estado_rendicion==='rechazado')continue;
     const imps=Array.isArray(cob.imputaciones)?cob.imputaciones:[];
     const yaImpacto=cob.estado_rendicion==='validado';
     const {error}=await sb.from('cobros').update({estado_rendicion:'rechazado'}).eq('id',id);
@@ -1295,7 +1316,8 @@ async function rechazarTodoRendicion(ids){
       for(const imp of imps){
         const rem=_remitos.find(r=>r.id===imp.remito_id);
         if(rem){
-          if(!(rem.id in saldoRemCorriente))saldoRemCorriente[rem.id]=rem.saldo_pendiente!=null?rem.saldo_pendiente:0;
+          if(!(rem.id in saldoRemCorriente)){await _releer('remitos',[rem]);}
+        if(!(rem.id in saldoRemCorriente))saldoRemCorriente[rem.id]=rem.saldo_pendiente!=null?rem.saldo_pendiente:0;
           const saldoRevertido=saldoRemCorriente[rem.id]+imp.monto;
           saldoRemCorriente[rem.id]=saldoRevertido;
           await sb.from('remitos').update({saldo_pendiente:saldoRevertido,cobrado:false,forma_cobro:null}).eq('id',rem.id);
@@ -1303,7 +1325,8 @@ async function rechazarTodoRendicion(ids){
       }
       const cli=_clientes.find(x=>x.id===cob.cliente_id||(cob.cliente&&x.nombre&&x.nombre.trim().toLowerCase()===cob.cliente.trim().toLowerCase()));
       if(cli){
-        if(!(cli.id in saldoCliCorriente))saldoCliCorriente[cli.id]=cli.saldo||0;
+        if(!(cli.id in saldoCliCorriente)){await _releer('clientes',[cli]);}
+      if(!(cli.id in saldoCliCorriente))saldoCliCorriente[cli.id]=cli.saldo||0;
         const saldoRevertido=saldoCliCorriente[cli.id]+cob.importe;
         saldoCliCorriente[cli.id]=saldoRevertido;
         await sb.from('clientes').update({saldo:saldoRevertido}).eq('id',cli.id);
@@ -1525,7 +1548,7 @@ function renderCC(){
     return `<tr style="${venc?'background:var(--DL)':''};cursor:pointer" onclick="histCliente(${c.id})">
       <td style="color:var(--txt2);font-size:12px;text-align:center;font-variant-numeric:tabular-nums">${esc((codEnt(c)||'s/c'))}</td>
       <td style="font-weight:600">
-        ${esc(c.nombre)}
+        ${lk(_rutaEnt('cliente',c),esc(c.nombre))}
         <div style="font-size:10px;color:var(--txt2)">${esc(c.telefono||'')}</div>
       </td>
       <td>${esc(c.localidad||'')}</td>
@@ -1585,7 +1608,7 @@ function histNavFila(e,tr,tipo,id){
 // La cuenta corriente tiene 8 columnas: en un celular eso obliga a arrastrar
 // para los costados. Por debajo de 760px se muestra una tarjeta por movimiento.
 function _ccAngosta(){
-  return window.innerWidth < 760;
+  return !_pestActiva() && window.innerWidth < 760;   // en la compu, siempre la tabla
 }
 
 function _ccTarjetasHTML(movs,c){
@@ -1739,6 +1762,7 @@ function histCliente(id){
     </table>
     </div>`}
   `;
+  _rutaDetalle('m-ver',_rutaEnt('cliente',c));
   document.getElementById('m-ver').classList.add('on');
   // Foco automático en el movimiento más reciente para poder navegar con
   // ↑↓ y abrir el comprobante con Inicio/Enter sin tocar el mouse.

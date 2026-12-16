@@ -1487,6 +1487,7 @@ async function guardarComprobante(){
     const cantidad=parseFloat(row.querySelector('.comp-costo-cant')?.value)||0;
     if(precioFacturado<=0&&cantidad<=0)continue;
 
+    await _releer('productos',[prod]);
     const upd={};
     if(precioFacturado>0){
       const costoReal=calcCostoReal(precioFacturado, condFiscal, pctFact);
@@ -1874,6 +1875,7 @@ async function guardarCargaArticulos(){
     const cantidad=it.cant||0, precioFacturado=it.costo||0;
     if(cantidad<=0&&precioFacturado<=0)continue;
 
+    await _releer('productos',[prod]);
     const upd={};
     if(precioFacturado>0){
       const costoReal=calcCostoReal(precioFacturado, condFiscal, pctFact);
@@ -1966,6 +1968,7 @@ function histProveedor(id){
       </tr>`).join(''):'<tr><td colspan="6" style="padding:20px;text-align:center;color:var(--txt2)">Sin comprobantes registrados</td></tr>'}</tbody>
     </table>
     </div>`;
+  _rutaDetalle('m-ver',_rutaEnt('proveedor',p));
   document.getElementById('m-ver').classList.add('on');
 }
 

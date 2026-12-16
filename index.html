@@ -36,28 +36,16 @@ setTimeout(function(){ document.documentElement.classList.remove('auto-login'); 
   }).catch(function(){});
 
   // controllerchange = nuevo SW tomó el control de la página
-  //   · Antes del login (usuarioActual no existe): recarga silenciosa → SW sirve HTML fresco
-  //   · Mid-sesión (usuarioActual existe): mostrar banner para que el usuario decida
+  //   Recarga para tomar la versión nueva. En la compu, si hay algo sin guardar,
+  //   _versionNueva (app.js) espera a que se termine.
   navigator.serviceWorker.addEventListener('controllerchange', function(){
-    if(!window.usuarioActual){
-      location.reload();
-    } else if(window._mostrarBannerUpdate){
-      window._mostrarBannerUpdate();
-    } else {
-      window._pendingSwUpdate = true; // la función aún no existe, la usará cuando cargue
-    }
+    if(window._versionNueva) window._versionNueva(); else location.reload();
   });
 
   // Mensaje explícito del SW (backup para el caso de iOS Safari y timing edge cases)
   navigator.serviceWorker.addEventListener('message', function(e){
     if(!e.data || e.data.type !== 'SW_ACTUALIZADO') return;
-    if(!window.usuarioActual){
-      location.reload();
-    } else if(window._mostrarBannerUpdate){
-      window._mostrarBannerUpdate();
-    } else {
-      window._pendingSwUpdate = true;
-    }
+    if(window._versionNueva) window._versionNueva(); else location.reload();
   });
 })();
 </script>
@@ -1107,6 +1095,11 @@ input.no-spin {
 .menu-tit{background:var(--PD);color:#fff;padding:10px 16px;font-weight:700;font-size:13px;letter-spacing:.6px}
 .menu-op{display:flex;align-items:center;gap:12px;padding:10px 16px;font-size:16px;cursor:pointer;border-bottom:1px solid var(--bg2);color:var(--txt);user-select:none}
 .menu-op:last-child{border-bottom:none}
+a.menu-op,a.sidebar-item,a.sidebar-dash{text-decoration:none}
+/* Links de los listados (js/pestanas.js): se ven como el texto, subrayados al pasar el mouse */
+a.lk{color:inherit;text-decoration:none}
+a.lk:hover{text-decoration:underline}
+#pest-version{position:fixed;top:48px;left:50%;transform:translateX(-50%);z-index:9998;background:#1d2b24;color:#fff;padding:8px 16px;border-radius:8px;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.3);pointer-events:none}
 .menu-op .num{display:inline-flex;min-width:28px;height:28px;align-items:center;justify-content:center;border-radius:6px;background:var(--bg2);border:1px solid var(--brd);font-weight:700;font-family:Consolas,monospace;font-size:15px;color:var(--PD)}
 .menu-op:hover{background:var(--PL)}
 .menu-op.on{background:var(--P);color:#fff;font-weight:600}
@@ -1254,14 +1247,14 @@ body.con-keybar .mbg{bottom:26px}
     <div class="sidebar-items">
       <!-- Como en el Eternum: "Nuevo…" abre directo el formulario (cursor en el
            código de cliente) y "Consultar…" la lista (cursor en el buscador). -->
-      <button class="sidebar-item" onclick="go('pedidos');abrirPedido()" data-p="pedidos">🛒 Nuevo pedido</button>
+      <button class="sidebar-item" onclick="go('pedidos');abrirPedido()" data-p="pedidos" data-ruta="pedido/nuevo">🛒 Nuevo pedido</button>
       <button class="sidebar-item" onclick="go('pedidos')" data-p="pedidos">🔎 Consultar pedidos</button>
       <button class="sidebar-item movil-only" onclick="abrirPedidoMovil()" data-p="pedido-movil">📱 Pedido móvil</button>
       <button class="sidebar-item" onclick="go('carga')" data-p="carga">🚚 Cargas</button>
       <button class="sidebar-item" onclick="go('remito-rapido')" data-p="remito-rapido">⚡ Remito rápido</button>
       <button class="sidebar-item" onclick="go('remitos')" data-p="remitos">🔎 Consultar remitos</button>
-      <button class="sidebar-item" onclick="go('nc');abrirNC()" data-p="nc">📋 Nueva nota de crédito</button>
-      <button class="sidebar-item" onclick="go('nc');abrirND()" data-p="nc">⚠️ Nueva nota de débito</button>
+      <button class="sidebar-item" onclick="go('nc');abrirNC()" data-p="nc" data-ruta="nc/nueva">📋 Nueva nota de crédito</button>
+      <button class="sidebar-item" onclick="go('nc');abrirND()" data-p="nc" data-ruta="nd/nueva">⚠️ Nueva nota de débito</button>
       <button class="sidebar-item" onclick="go('nc')" data-p="nc">🔎 Consultar NC/ND</button>
       <button class="sidebar-item" onclick="go('cuentas')" data-p="cuentas">⚖️ Cuentas corrientes</button>
     </div>
@@ -1285,7 +1278,7 @@ body.con-keybar .mbg{bottom:26px}
     <button class="sidebar-group-btn" onclick="toggleSidebar('tesoreria')">💰 Tesorería <span id="sc-tesoreria">▶</span></button>
     <div class="sidebar-items">
       <button class="sidebar-item" onclick="go('cobranza')" data-p="cobranza">💰 Cobranza</button>
-<button class="sidebar-item" onclick="_tesoTabActual='cobros';go('tesoreria')" data-p="tesoreria">🔎 Consultar cobros</button>
+<button class="sidebar-item" onclick="_tesoTabActual='cobros';go('tesoreria')" data-p="tesoreria" data-ruta="tesoreria/cobros">🔎 Consultar cobros</button>
       <button class="sidebar-item" onclick="go('rendicion')" data-p="rendicion">💼 Rendición</button>
       <button class="sidebar-item" onclick="go('tesoreria')" data-p="tesoreria">🏦 Caja y bancos</button>
       <button class="sidebar-item" onclick="go('cheques')" data-p="cheques">📋 Cheques en cartera</button>
@@ -1295,11 +1288,11 @@ body.con-keybar .mbg{bottom:26px}
   <div class="sidebar-group" id="sg-contabilidad">
     <button class="sidebar-group-btn" onclick="toggleSidebar('contabilidad')">📒 Contabilidad <span id="sc-contabilidad">▶</span></button>
     <div class="sidebar-items">
-      <button class="sidebar-item" onclick="contTabDesde('gastos')" data-p="contabilidad">📝 Gastos</button>
-      <button class="sidebar-item" onclick="contTabDesde('asientos')" data-p="contabilidad">📖 Asientos</button>
-      <button class="sidebar-item" onclick="contTabDesde('mayor')" data-p="contabilidad">📊 Mayor</button>
-      <button class="sidebar-item" onclick="contTabDesde('resultado')" data-p="contabilidad">💹 Resultado</button>
-      <button class="sidebar-item" onclick="contTabDesde('mensual')" data-p="contabilidad">📅 Mensual</button>
+      <button class="sidebar-item" onclick="contTabDesde('gastos')" data-p="contabilidad" data-ruta="contabilidad/gastos">📝 Gastos</button>
+      <button class="sidebar-item" onclick="contTabDesde('asientos')" data-p="contabilidad" data-ruta="contabilidad/asientos">📖 Asientos</button>
+      <button class="sidebar-item" onclick="contTabDesde('mayor')" data-p="contabilidad" data-ruta="contabilidad/mayor">📊 Mayor</button>
+      <button class="sidebar-item" onclick="contTabDesde('resultado')" data-p="contabilidad" data-ruta="contabilidad/resultado">💹 Resultado</button>
+      <button class="sidebar-item" onclick="contTabDesde('mensual')" data-p="contabilidad" data-ruta="contabilidad/mensual">📅 Mensual</button>
     </div>
   </div>
 
@@ -5707,21 +5700,23 @@ body.con-keybar .mbg{bottom:26px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="js/app.js?v=20261214-01"></script>
-<script src="js/maestros.js?v=20261214-01"></script>
-<script src="js/ventas.js?v=20261214-01"></script>
-<script src="js/tesoreria.js?v=20261214-01"></script>
-<script src="js/contabilidad.js?v=20261214-01"></script>
-<script src="js/informes.js?v=20261214-01"></script>
-<script src="js/inf_productos.js?v=20261214-01"></script>
-<script src="js/logistica.js?v=20261214-01"></script>
-<script src="js/movil_header_observer.js?v=20261214-01"></script>
-<script src="js/instalar_app.js?v=20261214-01"></script>
-<script src="js/informe_fondos.js?v=20261214-01"></script>
-<script src="js/foxpro.js?v=20261214-01"></script>
+<script src="js/app.js?v=20261215-01"></script>
+<script src="js/maestros.js?v=20261215-01"></script>
+<script src="js/ventas.js?v=20261215-01"></script>
+<script src="js/tesoreria.js?v=20261215-01"></script>
+<script src="js/contabilidad.js?v=20261215-01"></script>
+<script src="js/informes.js?v=20261215-01"></script>
+<script src="js/inf_productos.js?v=20261215-01"></script>
+<script src="js/logistica.js?v=20261215-01"></script>
+<script src="js/movil_header_observer.js?v=20261215-01"></script>
+<script src="js/instalar_app.js?v=20261215-01"></script>
+<script src="js/informe_fondos.js?v=20261215-01"></script>
+<script src="js/foxpro.js?v=20261215-01"></script>
 <!-- Barra de teclas de la compu (la llena js/teclado.js) -->
 <div id="keybar" aria-hidden="true"></div>
-<script src="js/teclado.js?v=20261214-01"></script>
+<script src="js/teclado.js?v=20261215-01"></script>
+<!-- Varias pestañas a la vez, solo compu: después de teclado.js (usa sus funciones) -->
+<script src="js/pestanas.js?v=20261215-01"></script>
 
 <!-- ── Bottom sheet: edición de pedido móvil ── -->
 <div id="epm-backdrop"

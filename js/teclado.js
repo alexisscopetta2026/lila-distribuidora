@@ -11,6 +11,7 @@
                 final, Fin hace lo de siempre (lleva el cursor al final); si
                 ya está al final, o el casillero está vacío, vuelve atrás.
    F8 ......... limpia el formulario actual (pregunta si hay datos cargados).
+   F9 ......... abre esta pantalla en otra pestaña (está en pestanas.js).
    F10 ........ grabar: cartel Grabar / Grabar e imprimir (está en app.js).
    Enter ...... en los formularios de carga pasa al campo siguiente; en el
                 último campo abre el cartel de grabar. Si hay una lista de
@@ -385,7 +386,7 @@ function _menuGrupos(){
     const btn = g.querySelector('.sidebar-group-btn');
     const items = [...g.querySelectorAll('.sidebar-item')]
       .filter(b => !b.classList.contains('movil-only') && b.style.display !== 'none')
-      .map(b => ({label:b.textContent.trim(), boton:b, panel:b.dataset.p || ''}));
+      .map(b => ({label:b.textContent.trim(), boton:b, panel:b.dataset.p || '', ruta:_rutaDeItem(b)}));
     if (btn && items.length) grupos.push({id:g.id.replace('sg-',''), label:btn.textContent.replace(/[▶▼]/g,'').trim(), items});
   });
   return grupos;
@@ -400,11 +401,15 @@ function _menuRender(foco){
   const g = grupos[st.g];
   if (!g.items) st.nivel = 'grupos';
   else st.i = Math.min(Math.max(st.i, 0), g.items.length - 1);
-  const opGrupos = grupos.map((x, n) =>
-    `<div class="menu-op${n === st.g ? ' on' : ''}" data-g="${n}"><span class="num">${n}</span><span class="txt">${esc(x.label)}</span></div>`).join('');
+  // Las opciones que abren una pantalla son links: clic derecho → otra pestaña.
+  const op = (clase, dato, num, label, ruta) => {
+    const t = ruta ? 'a' : 'div';
+    return `<${t}${ruta ? ` href="#/${ruta}" tabindex="-1"` : ''} class="menu-op${clase}" ${dato}><span class="num">${num}</span><span class="txt">${esc(label)}</span></${t}>`;
+  };
+  const opGrupos = grupos.map((x, n) => op(n === st.g ? ' on' : '', `data-g="${n}"`, n, x.label, x.items ? '' : 'dashboard')).join('');
   const opItems = g.items
     ? g.items.map((x, n) =>
-        `<div class="menu-op${st.nivel === 'items' && n === st.i ? ' on' : ''}" data-i="${n}"><span class="num">${n + 1}</span><span class="txt">${esc(x.label)}</span></div>`).join('')
+        op(st.nivel === 'items' && n === st.i ? ' on' : '', `data-i="${n}"`, n + 1, x.label, x.ruta)).join('')
     : '<div class="menu-vacio">Enter para abrir el Dashboard</div>';
   cont.innerHTML =
     `<div class="menu-col${st.nivel === 'items' ? ' inactiva' : ''}"><div class="menu-tit">MENÚ PRINCIPAL</div>${opGrupos}</div>
@@ -489,10 +494,10 @@ function _keybarActualizar(){
   const form = _formCargaActivo();
   const k = (tecla, txt, clase) => `<span class="k${clase ? ' ' + clase : ''}"><kbd>${tecla}</kbd>${txt}</span>`;
   const html = _tecPanelActual() === 'menu'
-    ? k('↑ ↓','Elegir') + k('Enter','Entrar') + k('0 - 9','Ir directo') + k('Fin','Volver') + k('F3','Buscar')
+    ? k('↑ ↓','Elegir') + k('Enter','Entrar') + k('0 - 9','Ir directo') + k('Fin','Volver') + k('F3','Buscar') + k('F9','Otra pestaña')
     : k('Esc Esc','Menú principal') + k('Fin','Atrás') + k('Esc','Cerrar')
       + k('Enter','Campo siguiente', form ? '' : 'off') + k('F3','Buscar')
-      + k('F8','Limpiar', form ? 'dest' : 'off') + k('F10','Grabar', form ? 'dest' : 'off');
+      + k('F8','Limpiar', form ? 'dest' : 'off') + k('F10','Grabar', form ? 'dest' : 'off') + k('F9','Otra pestaña');
   if (bar._html !== html) { bar.innerHTML = html; bar._html = html; }
 }
 setInterval(_keybarActualizar, 600);

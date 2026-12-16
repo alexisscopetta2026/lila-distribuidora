@@ -6,8 +6,21 @@ const SB_URL = 'https://ixniwmrjawlbpksdmbfo.supabase.co';
 const SB_KEY = 'sb_publishable_PAsjtdtFMb7Q7ZBUe-SQ6A_BnzZC-wQ';
 
 const sb = supabase.createClient(SB_URL, SB_KEY, {
-  auth: { persistSession: true, autoRefreshToken: true, storageKey: 'lila-auth' }
+  auth: { persistSession: true, autoRefreshToken: true, storageKey: 'lila-auth' },
+  global: { fetch: (url, init) => _pestActiva() ? _pestFetch(url, init) : fetch(url, init) }
 });
+
+// ¿Es una computadora? Por el aparato, no por el ancho de la ventana: con dos
+// ventanas lado a lado la app tiene que seguir en vista de escritorio.
+function _esComputadora(){
+  const ua = navigator.userAgent, tactil = navigator.maxTouchPoints || 0;
+  if (/Android|iPhone|iPad|iPod|BlackBerry|Opera Mini|Mobile/i.test(ua)) return false;
+  if (/Windows NT|CrOS/.test(ua)) return true;
+  if (/Macintosh/.test(ua)) return tactil <= 1;      // el iPad se presenta como Mac
+  return /X11|Linux/.test(ua) && tactil === 0;       // Android con "sitio de escritorio" se presenta como Linux
+}
+// Varias pestañas (js/pestanas.js): solo en una compu y en vista de escritorio.
+function _pestActiva(){ return !!usuarioActual && usuarioActual.vista !== 'movil' && _esComputadora(); }
 
 // Si falla la renovación automática del token (sesión vieja/corrupta tras un
 // "borrar caché" parcial, o token ya usado), Supabase cierra la sesión sola.
@@ -15,6 +28,8 @@ const sb = supabase.createClient(SB_URL, SB_KEY, {
 // a las tablas fallaban en silencio (ej: zonas quedaban vacías sin ningún aviso).
 sb.auth.onAuthStateChange((event)=>{
   if(event==='SIGNED_OUT' && usuarioActual){
+    if(_pestActiva() && _pestSalioOtra()){ _pestSesionCerradaAfuera(); return; }   // "Salir" en otra pestaña
+    _pestSinPreguntar = true;
     usuarioActual=null;
     localStorage.removeItem('lila-sesion');
     alert('Tu sesión expiró. Volvé a iniciar sesión.');
@@ -62,7 +77,7 @@ let _cliPg=1, _proPg=1, _remPg=1, _cobPg=1, _ccPg=1;
 const PP=200;
 
 // ─── VERSIONADO / AUTO-ACTUALIZACIÓN ───
-const APP_VERSION = '20261214-01';
+const APP_VERSION = '20261215-01';
 
 // IMPORTANTE: al hacer deploy, actualizar APP_VERSION aquí, CACHE_VERSION en
 // sw.js, Y el ?v= de cada <script src="js/..."> en index.html (sin eso el
@@ -84,6 +99,12 @@ function actualizarApp(){
   location.reload();
 }
 
+// Hay una versión nueva: recargar. En la compu, si hay algo sin guardar, espera.
+function _versionNueva(){
+  if(typeof _pestDemorarRecarga==='function' && _pestDemorarRecarga()) return;
+  location.reload();
+}
+
 async function initVersionCheck(){
   let _updateReady=false;
   let _bgDesde=0;
@@ -98,7 +119,7 @@ async function initVersionCheck(){
       if(!r.ok)return;
       const txt=await r.text();
       const m=txt.match(/APP_VERSION\s*=\s*'([^']+)'/);
-      if(m&&m[1]&&m[1]!==APP_VERSION)location.reload();
+      if(m&&m[1]&&m[1]!==APP_VERSION)_versionNueva();
     }catch{}
   };
 
@@ -108,7 +129,7 @@ async function initVersionCheck(){
       if(e.data?.type==='SW_ACTUALIZADO'){
         _updateReady=true;
         // Si la app está en fondo (celular bloqueado), recargar ya
-        if(document.hidden)location.reload();
+        if(document.hidden)_versionNueva();
       }
     });
   }
@@ -118,10 +139,10 @@ async function initVersionCheck(){
     if(document.visibilityState==='hidden'){
       _bgDesde=Date.now();
       // Recargar en fondo si hay update pendiente
-      if(_updateReady)setTimeout(()=>location.reload(),400);
+      if(_updateReady)setTimeout(_versionNueva,400);
     } else {
       // Volviendo al frente: si había update listo → recargar antes de que el usuario haga nada
-      if(_updateReady){location.reload();return;}
+      if(_updateReady){_versionNueva();return;}
       // Si estuvo más de 1 minuto en fondo → verificar versión en servidor
       if(_bgDesde&&Date.now()-_bgDesde>60000)_autoReload();
     }
@@ -144,7 +165,7 @@ async function initVersionCheck(){
 (function(){
   const params = new URLSearchParams(window.location.search);
   // Limpiar param _v (cache-bust post-actualización) sin afectar el historial
-  if(params.get('_v')) history.replaceState(null,'',location.pathname);
+  if(params.get('_v')) history.replaceState(null,'',location.pathname+location.hash);
   const v = params.get('v') || params.get('user');
   if(v){
     const found = USUARIOS.find(x => x.user === v.toLowerCase() || (x.vendedor||'').toLowerCase() === v.toLowerCase());
@@ -177,13 +198,14 @@ async function doLogin(){
   }
   err.textContent='';
   entrarApp(found);
+  if(_pestActiva()) _pestDecir({t:'entro', user:found.user});   // las otras pestañas entran solas
 }
 
 function entrarApp(found) {
-  // 1. Detectar dispositivo (mismo criterio que ya usás)
-  const esMovil = window.innerWidth <= 768 || 
+  // 1. Detectar dispositivo. Una compu es siempre escritorio, aunque la ventana sea angosta.
+  const esMovil = !_esComputadora() && (window.innerWidth <= 768 || 
                   /Android|iPhone|iPad|iPod|BlackBerry|Opera Mini/i.test(navigator.userAgent) ||
-                  ('ontouchstart' in window && window.innerWidth <= 1024);
+                  ('ontouchstart' in window && window.innerWidth <= 1024));
 
   // 2. Determinar si es admin
   const esAdmin = found.esAdmin || found.rol === 'admin' || found.rol_original === 'admin';
@@ -279,7 +301,8 @@ function entrarApp(found) {
       document.querySelectorAll('.sidebar-item,.sidebar-dash').forEach(b => b.classList.remove('on'));
       // En la compu se arranca en el menú principal (teclado estilo Eternum,
       // ver js/teclado.js). El Dashboard queda como opción 0 del menú.
-      go('menu');
+      // Si la dirección pide otra pantalla (#/cobranza, F5), va a esa.
+      _rutaInicial();
       initSidebarKeyNav();
     }
     // Ahora sí: ocultar la pantalla de carga.
@@ -296,6 +319,8 @@ function entrarApp(found) {
 }
 
 async function logout(){
+  const enCompu = _pestActiva();
+  if (enCompu && !(await _pestConfirmarSalir())) return;
   // LIMPIAR CAMPOS DE LOGIN
   const userInput = document.getElementById('login-user');
   const passInput = document.getElementById('login-pass');
@@ -307,7 +332,22 @@ async function logout(){
   
   // Cerrar sesión en Supabase
   usuarioActual = null;
-  try{ await sb.auth.signOut(); }catch(e){}
+  if (enCompu) {
+    // Cierra la sesión de este navegador (todas sus pestañas), no la del celular.
+    _pestMarcarSalida();
+    try{ await sb.auth.signOut({scope:'local'}); }catch(e){}
+    try{ localStorage.removeItem('lila-auth'); }catch(e){}   // sin internet, Supabase la deja guardada
+    _pestDecir({t:'salio'});
+    cerrarMenu();
+    document.querySelectorAll('.mbg.on').forEach(m => m.classList.remove('on'));
+    limpiarRR(); limpiarModalCobro(); _tecLimpiarMarcas();
+    _navDesdePopstate = true; setTimeout(() => { _navDesdePopstate = false; }, 50);
+    _navInicializado = false;
+    history.replaceState(null, '', location.pathname);
+    document.title = 'Distribuidora Lila — Sistema de Gestión';
+  } else {
+    try{ await sb.auth.signOut(); }catch(e){}
+  }
   localStorage.removeItem('lila-sesion');
 
   // Limpiar estado de UI móvil que depende del usuario logueado.
@@ -1286,6 +1326,7 @@ let _bcSubNivel = null;
 // Llamar desde cada tab (infTab, contTab, tesoTab, lpTab) para que el
 // breadcrumb se actualice al sub-nivel elegido.
 function setBreadcrumbSub(prefix, key){
+  if(typeof _rutaAlCambiarSub==='function') _rutaAlCambiarSub(prefix, key);   // la solapa va en la dirección
   if(_bcSubNivel && _bcSubNivel.prefix === prefix && _bcSubNivel.key === key) return;
   _bcSubNivel = {prefix, key};
   actualizarBreadcrumb(_bcPanelActual);
@@ -1535,11 +1576,12 @@ function go(p,opts = {}) {
   // no quede duplicado en el history.
   if(!opts.fromPop){
     _navPanelActual = p;
+    const st = {type:'panel', panel:p}, url = _rutaParaEstado(st);   // en la compu: #/cobranza, etc.
     if(!_navInicializado){
-      history.replaceState({type:'panel', panel:p}, '', location.pathname);
+      history.replaceState(st, '', url);
       _navInicializado = true;
     } else {
-      history.pushState({type:'panel', panel:p}, '', location.pathname);
+      history.pushState(st, '', url);
     }
   } else {
     _navPanelActual = p;
@@ -2131,6 +2173,7 @@ function mostrarVistaEscritorio() {
   if (btnAdmin) btnAdmin.style.display = 'none';
   const btnRol = document.getElementById('btn-cambiar-rol-movil');
   if (btnRol) btnRol.style.display = 'none';
+  _rutaLinksBarra();   // clic derecho → abrir en otra pestaña
 }
 
 function toggleVista() {
@@ -2183,6 +2226,37 @@ async function traerTodos(tabla, select, orderBy) {
   return all;
 }
 
+// ─── RELEER ANTES DE GRABAR (solo compu) ───
+// Los saldos y el stock se calculan sobre lo que hay en memoria, que puede
+// haber quedado viejo si se grabó en otra pestaña o en otra compu. Esto trae
+// el valor actual de la base y lo pone en esos objetos, justo antes de la
+// cuenta. Achica el riesgo a fracciones de segundo, no lo elimina: para eso
+// la cuenta tiene que hacerse dentro de Supabase.
+const _RELEER_CAMPOS = {
+  clientes:'id,saldo,total_comprado', productos:'id,stock,costo',
+  remitos:'id,saldo_pendiente,cobrado,anulado,total,forma_cobro', cobros:'id,estado_rendicion'
+};
+async function _releer(tabla, objs){
+  if(!_pestActiva()) return true;
+  objs = (objs||[]).filter(Boolean);
+  const ids = [...new Set(objs.map(o=>o.id))];
+  if(!ids.length) return true;
+  const memoria = {clientes:_clientes, productos:_productos, remitos:_remitos, cobros:_cobros}[tabla];
+  for(let i=0;i<ids.length;i+=100){
+    const tanda = ids.slice(i,i+100);
+    let data=null;
+    for(let intento=0;intento<2&&!data;intento++){
+      try{ ({data}=await sb.from(tabla).select(_RELEER_CAMPOS[tabla]).in('id',tanda)); }catch(e){}
+    }
+    if(!data){ toast(`⚠️ No se pudo releer ${tabla} antes de grabar: revisá que el saldo o el stock haya quedado bien`,'err',9000); return false; }
+    data.forEach(d=>{
+      objs.forEach(o=>{ if(o.id===d.id) Object.assign(o,d); });
+      const m=memoria.find(x=>x.id===d.id); if(m) Object.assign(m,d);
+    });
+  }
+  return true;
+}
+
 // ─── WRAPPER DE ERRORES PARA CONSULTAS SUPABASE ───
 async function q(promesa, contexto) {
   try {
@@ -2214,9 +2288,12 @@ let _navInicializado = false;   // primera navegación: replaceState en vez de p
 // Empuja un estado al history (solo si no viene de un popstate).
 function _navPush(state) {
   if (_navDesdePopstate) return;
-  history.pushState(state, '', location.pathname);
+  const url = _rutaParaEstado(state);
+  if (_navReemplazar) { _navReemplazar = false; history.replaceState(state, '', url); return; }
+  history.pushState(state, '', url);
 }
 
+let _navReemplazar = false;    // F5 con una ventana abierta: reusar su paso del historial
 let _navConsumosPropios = 0;   // cuántos history.back() propios están pendientes
 
 // Consume un estado: equivale a "el usuario tocó atrás". Se usa cuando una
@@ -2314,14 +2391,19 @@ window.addEventListener('popstate', (e) => {
       return;
     }
 
+    // Dirección escrita a mano en la barra del navegador (solo compu):
+    if (_rutaEsDeLaBarra(e.state)) { _rutaDesdeBarra(); return; }
+
     // Popstate real del usuario (atrás del celu/navegador):
     if (_navCerrarCapaSuperior()) return;
     const panelDest = e.state?.panel;
     if (panelDest && panelDest !== _navPanelActual) {
+      _rutaAntesDeVolver(e.state);
       go(panelDest, {fromPop: true});
     }
+    _rutaAlVolver(e.state);
   } finally {
-    setTimeout(() => { _navDesdePopstate = false; }, 0);
+    setTimeout(() => { _navDesdePopstate = false; if (!_rutaEsDeLaBarra(history.state)) _rutaSincronizar(); }, 0);
   }
 });
 
@@ -2412,6 +2494,7 @@ function _navInitObservers() {
         if (!eraOn && esOn) {
           _navPush({ type: 'modal', modalId: el.id });
         } else if (eraOn && !esOn) {
+          _rutaAlCerrarModal(el.id);
           if (!_navDesdePopstate) _navConsumir();
         }
       });
