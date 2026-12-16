@@ -273,7 +273,9 @@ function editarCliente(id){
   
   document.getElementById('cli-ven').value = c.vendedor || '';
   document.getElementById('cli-dto').value = c.descuento || 0;
-  document.getElementById('cli-saldo').value = c.saldo || 0;
+  const sal = document.getElementById('cli-saldo');
+  sal.value = c.saldo || 0;
+  sal.dataset.inicial = sal.value;   // para no pisar un saldo que cambió en otra pestaña (ver guardarCliente)
   document.getElementById('cli-cpg').value = c.condicion_pago || 0;
   document.getElementById('cli-lista').value = c.lista || 1;
   

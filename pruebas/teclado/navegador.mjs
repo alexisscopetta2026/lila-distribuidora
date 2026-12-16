@@ -9,12 +9,12 @@ import { dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
-const RAIZ = normalize(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
-const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css',
+export const RAIZ = normalize(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
+export const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css',
   '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 
-function servidor() {
-  return new Promise(res => {
+export function servidor(puerto = 0) {
+  return new Promise((res, rej) => {
     const srv = createServer((req, resp) => {
       let ruta = decodeURIComponent(new URL(req.url, 'http://x').pathname);
       if (!ruta.startsWith('/lila-distribuidora/')) { resp.writeHead(404); return resp.end(); }
@@ -24,11 +24,12 @@ function servidor() {
       resp.writeHead(200, { 'Content-Type': TIPOS[extname(archivo)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
       resp.end(readFileSync(archivo));
     });
-    srv.listen(0, '127.0.0.1', () => res(srv));
+    srv.on('error', rej);
+    srv.listen(puerto, '127.0.0.1', () => res(srv));
   });
 }
 
-function buscarChrome() {
+export function buscarChrome() {
   const c = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/chromium',
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean);

@@ -733,6 +733,7 @@ function resumenCarga(id){
     </table>
     ${peds.length?`<div style="margin-top:10px;font-size:11px;color:var(--txt2)">Pedidos: #${peds.map(p=>p.id).join(', #')}</div>`:''}
   `;
+  _rutaDetalle('m-ver',null);   // la carga no tiene dirección propia: queda la de la pantalla
   document.getElementById('m-ver').classList.add('on');
 }
 

@@ -390,7 +390,8 @@ function _haySesionGuardada(){
 }
 function _esperarVisibleYOnline(){
   return new Promise(res=>{
-    const ok=()=>!document.hidden && navigator.onLine!==false;
+    // En la compu no hace falta verla: una pestaña abierta de fondo carga enseguida.
+    const ok=()=>(!document.hidden||_esComputadora()) && navigator.onLine!==false;
     if(ok()) return res();
     const chk=()=>{ if(ok()){ document.removeEventListener('visibilitychange',chk); window.removeEventListener('online',chk); res(); } };
     document.addEventListener('visibilitychange',chk);

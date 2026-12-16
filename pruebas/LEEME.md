@@ -1,5 +1,30 @@
 # Pruebas automáticas
 
+## Probar a mano en la compu, sin publicar (`servidor.mjs`)
+
+```
+node pruebas/servidor.mjs
+```
+
+Abre la app de esta carpeta en `http://localhost:8080/lila-distribuidora/`.
+**Usa la base real**: lo que se graba, queda grabado.
+
+## Varias pestañas (`pestanas/prueba_pestanas.mjs`)
+
+```
+node pruebas/pestanas/prueba_pestanas.mjs
+```
+
+- Abre pestañas de verdad en un Chrome invisible, contra una **base simulada**
+  en memoria (`laboratorio.mjs`): nunca llega a la base real.
+- Prueba direcciones y F5, Atrás / Adelante, Ctrl+clic, ruedita y F9, avisos
+  entre pestañas, formularios a medio cargar, saldos y stock con datos viejos
+  en memoria, versión nueva, ventana angosta, login y Salir, y que en el
+  celular no cambie nada.
+
+Correrla después de tocar `js/pestanas.js`, `go()` y el historial en
+`js/app.js`, el login, o cualquier función que grabe saldos o stock.
+
 ## Teclado estilo Eternum (`teclado/`)
 
 Prueba Esc, Esc Esc, Fin, F8, Enter, el menú principal, los carteles de

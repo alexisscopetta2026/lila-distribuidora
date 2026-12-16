@@ -40,6 +40,8 @@ Formato `AAAAMMDD-NN` (ej: `20260922-01`). Sin esto el service worker puede segu
 | `contabilidad.js` | Gastos, gastos fijos, comisiones, mayor/resultado, comprobantes de compra, resultado mensual FoxPro |
 | `informes.js` | Dashboard, reportes, comparativos, stock, módulo gerencial |
 | `logistica.js` | Cargas, remitos de despacho, hoja de ruta |
+| `teclado.js` | Teclado estilo Eternum, menú principal y barra de teclas (solo compu) |
+| `pestanas.js` | Varias pestañas: direcciones `#/...`, avisos entre pestañas, sesión compartida (solo compu) |
 | `movil_header_observer.js` | Observer que oculta el topbar duplicado en pantallas móviles de vendedor |
 
 ---
@@ -100,6 +102,15 @@ Cada `go(panel)` empuja un estado al historial del navegador con `history.pushSt
 - `_navCerrarCapaSuperior()`: orden de cierre F3 → modal → sidebar.
 - MutationObservers sobre modales (`.mbg`) y F3 para empujar/consumir estados.
 
+### Varias pestañas (solo compu, `js/pestanas.js`)
+
+Todo depende de `_pestActiva()` (compu + vista de escritorio); en el celular no corre.
+
+- **Direcciones:** `#/pantalla`, `#/pantalla/solapa`, `#/remito/1234`, `#/cliente/<código>`. Clientes, proveedores y productos van por **código**, nunca por id (sin código o repetido: `id-<n>`). Una ventana nueva con dirección propia llama a `_rutaDetalle(modal, ruta)` antes de abrirse y se agrega en `_RUTA_DET`.
+- **Avisos:** toda escritura pasa por `_pestFetch`, que avisa por BroadcastChannel qué tabla cambió. Tabla nueva en memoria → agregarla en `_PEST_TABLAS`; pantalla nueva → en `_PEST_DIBUJAR`.
+- **Saldos y stock:** antes de calcular uno para grabarlo, llamar a `_releer(tabla, [objetos])`. Achica el riesgo de pisarse, no lo elimina: pendiente pasar esas cuentas a Supabase.
+- **Salir** cierra la sesión de todas las pestañas de ese navegador, no la del celular.
+
 ### Breadcrumb (migas de pan)
 
 En vista PC, el topbar muestra en el centro la ruta de navegación:
@@ -125,6 +136,7 @@ El auto-refresco se pausa cuando la pestaña está en background.
 - `F2`: buscador de cliente/proveedor.
 - `F3`: buscador global (clientes, productos, remitos).
 - `F8`: grabar / grabar e imprimir / solo imprimir.
+- `F9`: abrir la pantalla actual en otra pestaña.
 - `Escape`: retroceso (cierra modal → sidebar → vuelve al panel base).
 - `Inicio`: ver detalle del comprobante en el input activo.
 - `↑↓`: navegar filas de tablas/autocompletar.
