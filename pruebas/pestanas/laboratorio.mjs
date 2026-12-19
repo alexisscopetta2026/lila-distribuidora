@@ -15,7 +15,10 @@ const leer = req => new Promise(r => { let s = ''; req.on('data', d => s += d); 
 // Lo mínimo de Supabase que usa la app: filtros, altas, cambios y bajas.
 function crearBase(datos) {
   const tablas = structuredClone(datos);
-  const base = { tablas, lecturas: [], salidas: [], caida: new Set() };
+  // auth: cada renovación de la sesión sirve UNA vez (más estricto que Supabase,
+  // que la acepta repetida durante 10 s): si dos ventanas renuevan a la vez, se nota.
+  const base = { tablas, lecturas: [], salidas: [], caida: new Set(), demora: 0, registro: null,
+    auth: { seg: 36000, n: 0, vigente: null, renovaciones: 0, rechazos: 0, vencidos: 0 } };
   base.t = n => (tablas[n] ||= []);
   const filtrar = (filas, u) => {
     for (const [k, v] of u.searchParams) {
@@ -37,14 +40,26 @@ function crearBase(datos) {
     const u = new URL(req.url, 'http://x'), ruta = u.pathname.replace('/sb', '');
     const dar = (cod, obj) => { resp.writeHead(cod, { 'Content-Type': 'application/json' }); resp.end(JSON.stringify(obj)); };
     const cuerpo = await leer(req);
+    const A = base.auth, email = 'mauricio@lila.local', user = { id: 'u1', aud: 'authenticated', role: 'authenticated', email };
     if (ruta.startsWith('/auth/v1/token')) {
-      const { email } = JSON.parse(cuerpo || '{}'), exp = Math.floor(Date.now() / 1000) + 36000;
-      const user = { id: 'u1', aud: 'authenticated', role: 'authenticated', email };
-      const jwt = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: 'u1', exp, email })}.eA`;
-      return dar(200, { access_token: jwt, token_type: 'bearer', expires_in: 36000, expires_at: exp, refresh_token: 'r1', user });
+      const pedido = JSON.parse(cuerpo || '{}');
+      if (u.searchParams.get('grant_type') === 'refresh_token') {
+        if (pedido.refresh_token !== A.vigente) { A.rechazos++; return dar(400, { error: 'invalid_grant', error_description: 'Invalid Refresh Token: Already Used' }); }
+        A.renovaciones++;
+      }
+      A.vigente = 'r' + (++A.n);
+      const exp = Math.floor(Date.now() / 1000) + A.seg;
+      const jwt = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: 'u1', exp, email: pedido.email || email })}.eA`;
+      return dar(200, { access_token: jwt, token_type: 'bearer', expires_in: A.seg, expires_at: exp, refresh_token: A.vigente, user });
     }
     if (ruta.startsWith('/auth/v1/logout')) { base.salidas.push(u.searchParams.get('scope')); resp.writeHead(204); return resp.end(); }
+    if (ruta.startsWith('/auth/v1/user')) return dar(200, user);
     if (!ruta.startsWith('/rest/v1/')) return dar(200, {});
+    // Con la credencial vencida, la base contesta 401 (como PostgREST: "JWT expired").
+    try {
+      const jwt = (req.headers.authorization || '').replace(/^Bearer /, '').split('.')[1];
+      if (jwt && JSON.parse(Buffer.from(jwt, 'base64url')).exp * 1000 < Date.now()) { A.vencidos++; return dar(401, { code: 'PGRST301', message: 'JWT expired' }); }
+    } catch {}
     const n = ruta.slice(9);
     if (base.caida.has(n)) return dar(500, { message: 'caída simulada' });
     const uno = /vnd\.pgrst\.object/.test(req.headers.accept || ''), devolver = /return=representation/.test(req.headers.prefer || '');
@@ -74,7 +89,13 @@ export async function laboratorio(datos) {
   const srv = createServer((req, resp) => {
     const ruta = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (ruta.startsWith('/sb/')) {
-      base.atender(req, resp).catch(e => { console.log('   (base simulada: ' + e.message + ')'); resp.writeHead(500); resp.end('{}'); });
+      // demora: lo que tarda la ida y vuelta a Supabase de verdad. registro: cada llamada, con su hora.
+      const r = base.registro && { m: req.method, ruta: ruta.slice(3).replace(/\?.*/, ''), t0: Date.now() };
+      (async () => {
+        if (base.demora) await sleep(base.demora);
+        await base.atender(req, resp);
+        if (r) { r.t1 = Date.now(); base.registro.push(r); }
+      })().catch(e => { console.log('   (base simulada: ' + e.message + ')'); resp.writeHead(500); resp.end('{}'); });
       return;
     }
     const archivo = normalize(join(RAIZ, ruta.replace('/lila-distribuidora/', '') || 'index.html'));

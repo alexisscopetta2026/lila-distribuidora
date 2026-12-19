@@ -43,6 +43,21 @@ ventanas.
 
 Correrla después de tocar `js/ventanas.js`, `go()`, el menú o la barra de teclas.
 
+## Sesión con varias ventanas (`ventanas/prueba_sesion.mjs`)
+
+```
+node pruebas/ventanas/prueba_sesion.mjs
+```
+
+Dura unos 5 minutos. Abre 7 ventanas en 2 pestañas (9 copias de la app con
+una sola sesión), con credenciales que vencen a los 200 s, y en el laboratorio
+cada renovación sirve **una sola vez** (Supabase de verdad la acepta repetida
+durante 10 s, así que esto es más estricto). Comprueba que renueve una sola
+copia y las otras usen esa, que ninguna renovación sea rechazada, que ninguna
+consulta salga con la credencial vencida y que nadie quede afuera.
+
+Correrla después de cambiar la versión de supabase-js o cómo se crea `sb` en `js/app.js`.
+
 **De a una:** las pruebas de `teclado/` esperan un tiempo fijo a que cargue la
 página; si se corren varias a la vez, la compu se pone lenta y fallan al arrancar.
 
