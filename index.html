@@ -22,6 +22,8 @@ try{ if(localStorage.getItem('lila-auth')) document.documentElement.classList.ad
 setTimeout(function(){ document.documentElement.classList.remove('auto-login'); }, 20000); // red de seguridad (app.js lo saca antes)
 </script>
 <style>html.auto-login #login-screen{visibility:hidden}</style>
+<!-- Ventana interna del marco (js/ventanas.js): sin barra de arriba ni barra lateral. -->
+<script>if(window!==window.top&&/^lila-ventana-/.test(window.name))document.documentElement.classList.add('en-ventana');</script>
 
 <!-- ── SERVICE WORKER: registrar ANTES del login para interceptar desde la primera carga ── -->
 <script>
@@ -1122,6 +1124,39 @@ body.con-keybar #keybar{display:flex}
 body.con-keybar .app-layout{height:calc(100vh - 68px)!important;max-height:calc(100vh - 68px)!important}
 body.con-keybar .sidebar{bottom:26px}
 body.con-keybar .mbg{bottom:26px}
+
+/* Ventanas internas (js/ventanas.js). El marco: barra de ventanas abajo de
+   todo, y arriba de ella la barra de teclas de lo que se está mirando. */
+#ven-area,#ven-barra{display:none}
+body.ven-marco #ven-area{display:block;position:fixed;top:42px;left:0;right:0;bottom:30px;z-index:100;pointer-events:none}
+#ven-area iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg2);visibility:hidden;pointer-events:none}
+#ven-area iframe.on{visibility:visible;pointer-events:auto}
+body.ven-marco #keybar{bottom:30px}
+body.ven-marco.ven-con-ventana #keybar{display:none}
+body.ven-marco.con-keybar .app-layout{height:calc(100vh - 98px)!important;max-height:calc(100vh - 98px)!important}
+body.ven-marco.con-keybar .sidebar{bottom:56px}
+body.ven-marco.con-keybar .mbg{bottom:56px}
+body.ven-marco #ven-barra{display:flex;position:fixed;left:0;right:0;bottom:0;height:30px;background:#0f3326;color:#d6ebe1;font-size:12px;align-items:stretch;gap:2px;padding:0 6px;z-index:710;white-space:nowrap;overflow:hidden}
+#ven-barra button{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;padding:0 10px;cursor:pointer;max-width:250px;min-width:0;border-top:3px solid transparent;color:inherit}
+#ven-barra button:hover{background:rgba(255,255,255,.1)}
+#ven-barra button.on{background:var(--bg2);color:var(--PD);border-top-color:#ffd54f;font-weight:600}
+#ven-barra kbd{font-family:inherit;font-size:10px;font-weight:700;opacity:.75}
+#ven-barra .t{overflow:hidden;text-overflow:ellipsis}
+#ven-barra .s{color:#ffb74d;font-size:14px}
+#ven-barra button.on .s{color:#e65100}
+#ven-barra .x{opacity:.55;font-size:15px;padding:0 2px;border-radius:3px}
+#ven-barra .x:hover{opacity:1;background:rgba(0,0,0,.15)}
+#ven-barra .ven-info{margin-left:auto;align-self:center;opacity:.65;padding-left:12px}
+#breadcrumb-bar.ven-espejo{pointer-events:none}
+.menu-wrap.con-ven{max-width:1400px}
+.menu-col.menu-ven{flex:.85}
+.menu-ven .menu-op .num{min-width:52px;font-size:12px}
+.menu-ven .ven-s{color:#e65100;margin-left:auto}
+.menu-ven .menu-vacio{font-size:12px;padding:10px 16px}
+/* Dentro de una ventana: sin barra de arriba ni barra lateral (las pone el marco) */
+html.en-ventana .topbar,html.en-ventana #main-nav,html.en-ventana #sidebar,html.en-ventana .sidebar-overlay{display:none!important}
+html.en-ventana .app-layout{height:100vh;height:100dvh}
+html.en-ventana body.con-keybar .app-layout{height:calc(100vh - 26px)!important;max-height:calc(100vh - 26px)!important}
 
 /* Ventanas de carga con scroll propio (Nota de crédito, Nuevo pedido):
    el encabezado queda fijo y el cuerpo se desplaza con la ruedita, con
@@ -5700,23 +5735,25 @@ body.con-keybar .mbg{bottom:26px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="js/app.js?v=20261215-01"></script>
-<script src="js/maestros.js?v=20261215-01"></script>
-<script src="js/ventas.js?v=20261215-01"></script>
-<script src="js/tesoreria.js?v=20261215-01"></script>
-<script src="js/contabilidad.js?v=20261215-01"></script>
-<script src="js/informes.js?v=20261215-01"></script>
-<script src="js/inf_productos.js?v=20261215-01"></script>
-<script src="js/logistica.js?v=20261215-01"></script>
-<script src="js/movil_header_observer.js?v=20261215-01"></script>
-<script src="js/instalar_app.js?v=20261215-01"></script>
-<script src="js/informe_fondos.js?v=20261215-01"></script>
-<script src="js/foxpro.js?v=20261215-01"></script>
+<!-- Ventanas internas (solo compu): antes que app.js, porque cambia el historial de cada ventana -->
+<script src="js/ventanas.js?v=20261218-01"></script>
+<script src="js/app.js?v=20261218-01"></script>
+<script src="js/maestros.js?v=20261218-01"></script>
+<script src="js/ventas.js?v=20261218-01"></script>
+<script src="js/tesoreria.js?v=20261218-01"></script>
+<script src="js/contabilidad.js?v=20261218-01"></script>
+<script src="js/informes.js?v=20261218-01"></script>
+<script src="js/inf_productos.js?v=20261218-01"></script>
+<script src="js/logistica.js?v=20261218-01"></script>
+<script src="js/movil_header_observer.js?v=20261218-01"></script>
+<script src="js/instalar_app.js?v=20261218-01"></script>
+<script src="js/informe_fondos.js?v=20261218-01"></script>
+<script src="js/foxpro.js?v=20261218-01"></script>
 <!-- Barra de teclas de la compu (la llena js/teclado.js) -->
 <div id="keybar" aria-hidden="true"></div>
-<script src="js/teclado.js?v=20261215-01"></script>
+<script src="js/teclado.js?v=20261218-01"></script>
 <!-- Varias pestañas a la vez, solo compu: después de teclado.js (usa sus funciones) -->
-<script src="js/pestanas.js?v=20261215-01"></script>
+<script src="js/pestanas.js?v=20261218-01"></script>
 
 <!-- ── Bottom sheet: edición de pedido móvil ── -->
 <div id="epm-backdrop"

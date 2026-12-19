@@ -3,11 +3,14 @@
    ───────────────────────────────────────────────────────────────────────
    1) Cada pantalla tiene su dirección (#/cobranza, #/remito/1234...): F5
       vuelve a la misma pantalla y clic derecho / Ctrl+clic / ruedita la abren
-      en otra pestaña. F9 abre la pantalla actual en otra pestaña.
+      en otra pestaña. F9 abre la pantalla actual en una ventana nueva.
    2) Al grabar, la pestaña avisa QUÉ tablas cambiaron y las otras recargan
       solo eso, sin tocar un formulario que se esté cargando.
    3) Login y "Salir" valen para todas las pestañas de este navegador.
    4) Una versión nueva de la app espera a que no haya nada sin guardar.
+
+   En la compu todo esto corre dentro de cada VENTANA INTERNA (ventanas.js):
+   cada ventana es una copia de la app, y los avisos van de una a otra.
 
    _pestActiva() (app.js) dice si todo esto corre. Clientes, proveedores y
    productos van en la dirección por CÓDIGO, nunca por id (ver buscarEnt).
@@ -19,11 +22,12 @@ const _RUTA_SLUG = {'maestro-proveedores':'proveedores', 'dash':'dashboard'};
 // Pantallas del celular: no tienen dirección en la compu.
 const _RUTA_NO = ['vendedor-home','pedido-movil','cobranza-hoy','nc-movil'];
 // Pantallas con solapas: prefijo de setBreadcrumbSub y casillero de cada solapa.
+// pend: la solapa pedida justo antes de go() (la usa el marco de ventanas).
 const _RUTA_SUBS = {
-  'informes':       {prefix:'inf',  sec:'inf-sec-', ir:t => { _pendingInfTab = t; }, tab:t => infTab(t)},
-  'contabilidad':   {prefix:'cont', sec:'cont-',    ir:t => { _pendingContTab = t; }, tab:t => contTab(t)},
-  'tesoreria':      {prefix:'teso', sec:'tp-',      ir:t => { _tesoTabActual = t; }, tab:t => tesoTab(t)},
-  'listas-precios': {prefix:'lp',   sec:'lp-sec-',  ir:t => { _pendingLpTab = t; }, tab:t => lpTab(t)},
+  'informes':       {prefix:'inf',  sec:'inf-sec-', ir:t => { _pendingInfTab = t; }, tab:t => infTab(t), pend:() => { const t = _pendingInfTab; _pendingInfTab = null; return t; }},
+  'contabilidad':   {prefix:'cont', sec:'cont-',    ir:t => { _pendingContTab = t; }, tab:t => contTab(t), pend:() => { const t = _pendingContTab; _pendingContTab = null; return t; }},
+  'tesoreria':      {prefix:'teso', sec:'tp-',      ir:t => { _tesoTabActual = t; }, tab:t => tesoTab(t), pend:() => _tesoTabActual},
+  'listas-precios': {prefix:'lp',   sec:'lp-sec-',  ir:t => { _pendingLpTab = t; }, tab:t => lpTab(t), pend:() => { const t = _pendingLpTab; _pendingLpTab = null; return t; }},
 };
 // Datos puntuales: pantalla de fondo, y cómo se abre.
 const _RUTA_DET = {
@@ -31,8 +35,8 @@ const _RUTA_DET = {
   pedido:    {panel:'pedidos', nombre:'Pedido', nuevo:() => abrirPedido(), abrir:id => verPedido(+id), hay:id => _pedidos.some(x => x.id === +id)},
   nc:        {panel:'nc', nombre:'Nota de crédito', nuevo:() => abrirNC()},
   nd:        {panel:'nc', nombre:'Nota de débito', nuevo:() => abrirND()},
-  cliente:   {panel:'cuentas', nombre:'Cliente', lista:() => _clientes, abrir:id => histCliente(id)},
-  proveedor: {panel:'maestro-proveedores', nombre:'Proveedor', lista:() => _proveedores, abrir:id => histProveedor(id)},
+  cliente:   {panel:'cuentas', nombre:'Cliente', cc:true, lista:() => _clientes, abrir:id => histCliente(id)},
+  proveedor: {panel:'maestro-proveedores', nombre:'Proveedor', cc:true, lista:() => _proveedores, abrir:id => histProveedor(id)},
   producto:  {panel:'productos', nombre:'Producto', lista:() => _productos, abrir:id => editarProducto(id)},
 };
 
@@ -54,19 +58,25 @@ function _rutaParaEstado(st){
 }
 function _rutaTitulo(){
   if (!_pestActiva()) return;
-  const r = _rutaLeer(history.state?.ruta || '');
+  if (typeof _venMarcoActivo === 'function' && _venMarcoActivo()) { _venReflejar(); return; }   // el título es el de la ventana a la vista
+  document.title = (_rutaTexto(history.state?.ruta) || 'Menú') + ' — Lila';
+}
+// Nombre de una pantalla para el título y la barra de ventanas
+// ("Remito rápido", "Cta. cte. LO DE MARY", "Gerencial · Informes").
+function _rutaTexto(ruta){
+  const r = _rutaLeer(ruta || '');
   let t = '';
   if (r?.det) {
     const D = _RUTA_DET[r.det];
     if (r.nuevo) t = 'Nuevo: ' + D.nombre.toLowerCase();
-    else if (D.lista) t = _rutaEntidad(D, r.arg).x?.nombre || D.nombre;
+    else if (D.lista) { const x = _rutaEntidad(D, r.arg).x; t = x ? (D.cc ? 'Cta. cte. ' : '') + x.nombre : D.nombre; }
     else t = D.nombre + ' ' + r.arg;
   } else if (r && r.panel !== 'menu') {
     t = _BC_PANELES[r.panel]?.label || '';
     const sub = r.sub && _BC_SUB[_RUTA_SUBS[r.panel].prefix + ':' + r.sub];
     if (sub) t = sub.label + ' · ' + t;
   }
-  document.title = (t || 'Menú') + ' — Lila';
+  return t;
 }
 
 // Dirección de un cliente / proveedor / producto: por código. Si no tiene, o
@@ -224,8 +234,9 @@ document.addEventListener('click', e => {
 }, true);
 
 // F9: la pantalla actual en otra pestaña (sin lo que se esté cargando).
+// Con ventanas internas, F9 abre una ventana nueva (ventanas.js) y esto no corre.
 document.addEventListener('keydown', e => {
-  if (e.key !== 'F9' || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || !_pestActiva()) return;
+  if (e.key !== 'F9' || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || !_pestActiva() || _venEnJuego()) return;
   e.preventDefault();
   if (e.repeat) return;
   _rutaSincronizar();
@@ -287,9 +298,13 @@ function _pestAvisar(){
 async function _pestFetch(url, init){
   const tabla = /\/rest\/v1\/([a-z_]+)(?:\?|$)/.exec(String(url?.url || url))?.[1];
   const escribe = !!tabla && !/^(GET|HEAD)$/i.test(init?.method || 'GET');
+  const lee = !!tabla && /^GET$/i.test(init?.method || 'GET');
+  if (lee) { const guardada = _venCacheLeer(url, init); if (guardada) return guardada; }   // ventana que recién se abre
   if (escribe) { _pestEscribiendo++; _pestUltEscritura = Date.now(); }
   try {
     const r = await fetch(url, init);
+    if (lee && r.ok) _venCacheGuardar(tabla, url, init, r);
+    if (escribe) _venCacheOlvidar(tabla);
     if (escribe && r.ok) {
       _pestPorAvisar.add(_PEST_MISMA[tabla] || tabla);
       clearTimeout(_pestAvisoTimer);
@@ -308,15 +323,22 @@ window.addEventListener('pagehide', _pestAvisar);
 
 // ¿Hay algo a medio cargar que no conviene mover ni recargar?
 function _pestOcupado(){
-  if (_tecFormsSucios().length || _pestEscribiendo > 0 || Date.now() - _pestUltEscritura < 3000) return true;
+  if (_pestDatosSinGuardar() || _pestEscribiendo > 0 || Date.now() - _pestUltEscritura < 3000) return true;
   if (document.getElementById('_conf-popup') || document.getElementById('detalle-popup') || document.getElementById('cob-rap-btn') || _tecCapaSuelta()) return true;
-  const p = _tecPanelActual();
-  if (p === 'carga' && document.getElementById('carga-vista-nueva')?.style.display !== 'none') return true;
-  if (['contabilidad','listas-precios','stock','importar-historico','informes'].includes(p)) {
-    const cont = document.getElementById('p-' + p);
-    for (const [el, antes] of _tecMarcas) if (el.isConnected && cont.contains(el) && _tecValor(el) !== antes) return true;
+  if (_tecPanelActual() === 'carga' && document.getElementById('carga-vista-nueva')?.style.display !== 'none') return true;
+  return _venAlgunaOcupada();                     // en el marco: alguna de sus ventanas
+}
+// Datos cargados que se perderían (el ● de la barra de ventanas, y la
+// pregunta al cerrar una ventana).
+function _pestDatosSinGuardar(){
+  if (!_pestActiva()) return false;
+  if (_tecFormsSucios().length) return true;
+  const p = _tecPanelActual(), cambiado = cont => [..._tecMarcas].some(([el, antes]) => el.isConnected && cont.contains(el) && _tecValor(el) !== antes);
+  if (p === 'carga') {
+    const n = document.getElementById('carga-vista-nueva');
+    return !!n && n.style.display !== 'none' && (!!n.querySelector('input[type=checkbox]:checked') || cambiado(n));
   }
-  return false;
+  return ['contabilidad','listas-precios','stock','importar-historico','informes'].includes(p) && cambiado(document.getElementById('p-' + p));
 }
 
 const _pestRecibido = new Set();
@@ -413,18 +435,21 @@ async function _pestOtrasSinGuardar(){
 }
 // "Salir" en la compu. Devuelve false si el usuario se arrepintió.
 async function _pestConfirmarSalir(){
-  const aca = _tecFormsSucios().length, otras = await _pestOtrasSinGuardar();
+  const ventanas = _venSucias(), aca = _tecFormsSucios().length + ventanas, otras = await _pestOtrasSinGuardar();
   if (!aca && !otras) return true;
-  const donde = aca && otras ? 'en esta pestaña y en otra' : otras > 1 ? `en otras ${otras} pestañas` : otras ? 'en otra pestaña' : 'en esta pestaña';
+  const esta = ventanas > 1 ? `en ${ventanas} ventanas` : ventanas ? 'en una ventana' : 'en esta pestaña';
+  const donde = aca && otras ? `${esta} y en otra pestaña` : otras > 1 ? `en otras ${otras} pestañas` : otras ? 'en otra pestaña' : esta;
   return _confirmar(`Hay datos cargados sin guardar ${donde}. Si cerrás la sesión, se pierden.`,
     {titulo:'¿Cerrar sesión?', textoOk:'Cerrar sesión (S)', textoCancelar:'Seguir trabajando (N)', peligro:true, enterCancela:true});
 }
 function _pestMarcarSalida(){ try { localStorage.setItem('lila-salida', String(Date.now())); } catch (e) {} }
 function _pestSalioOtra(){ try { return Date.now() - (+localStorage.getItem('lila-salida') || 0) < 20000; } catch (e) { return false; } }
 function _pestSesionCerradaAfuera(){
+  if (_venDentro) return;                          // lo resuelve el marco
   if (_pestSinPreguntar) return;
   _pestSinPreguntar = true;
   usuarioActual = null;
+  _venOlvidar();
   try { sessionStorage.setItem('lila-aviso-login', 'Cerraste sesión en otra pestaña.'); } catch (e) {}
   location.reload();
 }
@@ -440,6 +465,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
 if (_pestCanal) _pestCanal.onmessage = e => {
   const m = e.data || {};
+  // Una ventana interna no entra, no sale ni contesta por su cuenta: lo hace su marco.
+  if (_venDentro && ['entro', 'salio', 'sin-guardar?', 'con-datos'].includes(m.t)) return;
   if (m.t === 'entro') {                                  // entraron en otra pestaña: entrar también acá
     if (_esComputadora() && (!usuarioActual || usuarioActual.user !== m.user)) { _pestSinPreguntar = true; location.reload(); }
     return;
@@ -447,16 +474,18 @@ if (_pestCanal) _pestCanal.onmessage = e => {
   if (m.t === 'con-datos') { if (_pestRespuestas !== null) _pestRespuestas++; return; }
   if (!_pestActiva()) return;
   if (m.t === 'cambio') {
+    m.tablas.forEach(_venCacheOlvidar);
     m.tablas.filter(t => Object.hasOwn(_PEST_TABLAS, t)).forEach(t => _pestRecibido.add(t));
     if (_pestRecibido.size) _pestProgramar(150);
   }
-  else if (m.t === 'sin-guardar?') { if (_tecFormsSucios().length) _pestDecir({t:'con-datos'}); }
+  else if (m.t === 'sin-guardar?') { if (_tecFormsSucios().length || _venSucias()) _pestDecir({t:'con-datos'}); }
   else if (m.t === 'salio') _pestSesionCerradaAfuera();
 };
 
 // Cerrar la pestaña o F5 con datos sin guardar: pregunta el navegador.
+// En el marco cuentan también sus ventanas (cada ventana no pregunta sola).
 window.addEventListener('beforeunload', e => {
-  if (_pestSinPreguntar || !_pestActiva() || !_tecFormsSucios().length) return;
+  if (_venDentro || _pestSinPreguntar || !_pestActiva() || !(_tecFormsSucios().length || _venSucias())) return;
   e.preventDefault(); e.returnValue = '';
 });
 

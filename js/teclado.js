@@ -11,7 +11,8 @@
                 final, Fin hace lo de siempre (lleva el cursor al final); si
                 ya está al final, o el casillero está vacío, vuelve atrás.
    F8 ......... limpia el formulario actual (pregunta si hay datos cargados).
-   F9 ......... abre esta pantalla en otra pestaña (está en pestanas.js).
+   F9 ......... abre esta pantalla en una ventana nueva; F6 pasa a la
+                siguiente, F4 la cierra, Ctrl+1…8 va a una (ventanas.js).
    F10 ........ grabar: cartel Grabar / Grabar e imprimir (está en app.js).
    Enter ...... en los formularios de carga pasa al campo siguiente; en el
                 último campo abre el cartel de grabar. Si hay una lista de
@@ -267,6 +268,8 @@ document.addEventListener('keydown', e => {
 }, true);
 
 async function _tecIrAlMenu(){
+  // En una ventana interna: al menú del marco, y la ventana queda como está.
+  if (_venDentro) { try { window.top._venMostrarMenu(); } catch (e) {} return; }
   if (!(await _tecPuedeSalir())) return;
   _tecCerrarCapas();
   _menuEstado.nivel = 'grupos';
@@ -411,9 +414,11 @@ function _menuRender(foco){
     ? g.items.map((x, n) =>
         op(st.nivel === 'items' && n === st.i ? ' on' : '', `data-i="${n}"`, n + 1, x.label, x.ruta)).join('')
     : '<div class="menu-vacio">Enter para abrir el Dashboard</div>';
+  const ventanas = _venColumnaMenu();     // ventanas abiertas (js/ventanas.js)
   cont.innerHTML =
     `<div class="menu-col${st.nivel === 'items' ? ' inactiva' : ''}"><div class="menu-tit">MENÚ PRINCIPAL</div>${opGrupos}</div>
-     <div class="menu-col${st.nivel === 'grupos' ? ' previa' : ''}"><div class="menu-tit">${esc(g.label.toUpperCase())}</div>${opItems}</div>`;
+     <div class="menu-col${st.nivel === 'grupos' ? ' previa' : ''}"><div class="menu-tit">${esc(g.label.toUpperCase())}</div>${opItems}</div>${ventanas}`;
+  document.getElementById('menu-wrap')?.classList.toggle('con-ven', !!ventanas);
   if (foco) document.getElementById('menu-wrap')?.focus({preventScroll:true});
 }
 
@@ -430,10 +435,13 @@ function _menuEjecutar(){
   const it = g.items[_menuEstado.i];
   if (!it) return;
   _menuUltimoItem[g.id] = _menuEstado.i;
+  if (_venMarcoActivo() && it.ruta) { _venAbrir(it.ruta); return; }   // en una ventana (js/ventanas.js)
   it.boton.onclick?.call(it.boton, new MouseEvent('click'));
 }
 // Desde una pantalla, volver al menú con el submenú de esa pantalla abierto.
 function _menuIrAGrupoDe(p){
+  // Fin en la primera pantalla de una ventana interna: se cierra la ventana.
+  if (_venDentro) { try { window.top._venCerrarDesde(window, p); } catch (e) {} return; }
   const grupos = _menuGrupos();
   let gi = -1, ii = 0;
   grupos.forEach((g, n) => {
@@ -493,11 +501,14 @@ function _keybarActualizar(){
   if (!activa) return;
   const form = _formCargaActivo();
   const k = (tecla, txt, clase) => `<span class="k${clase ? ' ' + clase : ''}"><kbd>${tecla}</kbd>${txt}</span>`;
+  const ven = _venEnJuego();      // ventanas internas (js/ventanas.js)
   const html = _tecPanelActual() === 'menu'
-    ? k('↑ ↓','Elegir') + k('Enter','Entrar') + k('0 - 9','Ir directo') + k('Fin','Volver') + k('F3','Buscar') + k('F9','Otra pestaña')
+    ? k('↑ ↓','Elegir') + k('Enter','Entrar') + k('0 - 9','Ir directo') + k('Fin','Volver') + k('F3','Buscar')
+      + (ven ? k('F9','En ventana nueva') + k('Ctrl+1…8','Ir a una ventana') + k('F6','Siguiente ventana') : k('F9','Otra pestaña'))
     : k('Esc Esc','Menú principal') + k('Fin','Atrás') + k('Esc','Cerrar')
       + k('Enter','Campo siguiente', form ? '' : 'off') + k('F3','Buscar')
-      + k('F8','Limpiar', form ? 'dest' : 'off') + k('F10','Grabar', form ? 'dest' : 'off') + k('F9','Otra pestaña');
+      + k('F8','Limpiar', form ? 'dest' : 'off') + k('F10','Grabar', form ? 'dest' : 'off')
+      + (ven ? k('F9','Ventana nueva') + k('F6','Siguiente ventana') + k('F4','Cerrar ventana') : k('F9','Otra pestaña'));
   if (bar._html !== html) { bar.innerHTML = html; bar._html = html; }
 }
 setInterval(_keybarActualizar, 600);

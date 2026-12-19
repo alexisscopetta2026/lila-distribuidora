@@ -17,6 +17,9 @@ node pruebas/pestanas/prueba_pestanas.mjs
 
 - Abre pestañas de verdad en un Chrome invisible, contra una **base simulada**
   en memoria (`laboratorio.mjs`): nunca llega a la base real.
+- En la compu cada pestaña trabaja con ventanas internas: la prueba hace todo
+  adentro de la ventana a la vista (`p.w`, `p.wHasta`, `p.wLista` del
+  laboratorio).
 - Prueba direcciones y F5, Atrás / Adelante, Ctrl+clic, ruedita y F9, avisos
   entre pestañas, formularios a medio cargar, saldos y stock con datos viejos
   en memoria, versión nueva, ventana angosta, login y Salir, y que en el
@@ -24,6 +27,24 @@ node pruebas/pestanas/prueba_pestanas.mjs
 
 Correrla después de tocar `js/pestanas.js`, `go()` y el historial en
 `js/app.js`, el login, o cualquier función que grabe saldos o stock.
+
+## Ventanas internas (`ventanas/prueba_ventanas.mjs`)
+
+```
+node pruebas/ventanas/prueba_ventanas.mjs
+```
+
+Usa el mismo laboratorio. Prueba abrir pantallas sin cerrar las anteriores
+(con todo lo cargado, y el cursor donde estaba), la barra de ventanas y el ●,
+Ctrl+número, F6, F9, F4 con y sin datos sin guardar, Fin, el límite de 8,
+Ctrl+clic, el Atrás del navegador, F3 desde el menú, avisos entre ventanas,
+F5, Salir, cuánta memoria ocupa cada ventana y que en el celular no haya
+ventanas.
+
+Correrla después de tocar `js/ventanas.js`, `go()`, el menú o la barra de teclas.
+
+**De a una:** las pruebas de `teclado/` esperan un tiempo fijo a que cargue la
+página; si se corren varias a la vez, la compu se pone lenta y fallan al arrancar.
 
 ## Teclado estilo Eternum (`teclado/`)
 

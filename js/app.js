@@ -27,6 +27,7 @@ function _pestActiva(){ return !!usuarioActual && usuarioActual.vista !== 'movil
 // Sin este listener la app seguía "andando" con la sesión rota: las consultas
 // a las tablas fallaban en silencio (ej: zonas quedaban vacías sin ningún aviso).
 sb.auth.onAuthStateChange((event)=>{
+  if(_venDentro) return;   // ventana interna: lo resuelve el marco (js/ventanas.js)
   if(event==='SIGNED_OUT' && usuarioActual){
     if(_pestActiva() && _pestSalioOtra()){ _pestSesionCerradaAfuera(); return; }   // "Salir" en otra pestaña
     _pestSinPreguntar = true;
@@ -77,7 +78,7 @@ let _cliPg=1, _proPg=1, _remPg=1, _cobPg=1, _ccPg=1;
 const PP=200;
 
 // ─── VERSIONADO / AUTO-ACTUALIZACIÓN ───
-const APP_VERSION = '20261215-01';
+const APP_VERSION = '20261218-01';
 
 // IMPORTANTE: al hacer deploy, actualizar APP_VERSION aquí, CACHE_VERSION en
 // sw.js, Y el ?v= de cada <script src="js/..."> en index.html (sin eso el
@@ -101,6 +102,7 @@ function actualizarApp(){
 
 // Hay una versión nueva: recargar. En la compu, si hay algo sin guardar, espera.
 function _versionNueva(){
+  if(_venDentro){ try{ window.top._versionNueva(); }catch(e){} return; }   // recarga el marco, con todas sus ventanas
   if(typeof _pestDemorarRecarga==='function' && _pestDemorarRecarga()) return;
   location.reload();
 }
@@ -285,7 +287,7 @@ function entrarApp(found) {
 
   // 8. Cargar datos y navegar
   cargarTodo().then(() => {
-    initVersionCheck();
+    if (!_venDentro) initVersionCheck();
     if (usuarioActual.vista === 'movil') {
       go('vendedor-home');
       renderVendedorHome();
@@ -302,7 +304,8 @@ function entrarApp(found) {
       // En la compu se arranca en el menú principal (teclado estilo Eternum,
       // ver js/teclado.js). El Dashboard queda como opción 0 del menú.
       // Si la dirección pide otra pantalla (#/cobranza, F5), va a esa.
-      _rutaInicial();
+      // En la compu se trabaja con ventanas internas (js/ventanas.js).
+      if (!_venArrancar()) _rutaInicial();
       initSidebarKeyNav();
     }
     // Ahora sí: ocultar la pantalla de carga.
@@ -334,6 +337,7 @@ async function logout(){
   usuarioActual = null;
   if (enCompu) {
     // Cierra la sesión de este navegador (todas sus pestañas), no la del celular.
+    _venCerrarTodas();
     _pestMarcarSalida();
     try{ await sb.auth.signOut({scope:'local'}); }catch(e){}
     try{ localStorage.removeItem('lila-auth'); }catch(e){}   // sin internet, Supabase la deja guardada
@@ -1164,6 +1168,9 @@ let _refrescoEnCurso = false;
 function registrarRefresco(panel, fn){ _REFRESCO_HANDLERS[panel] = fn; }
 
 async function ejecutarRefresco(manual){
+  // 🔄 de arriba con una ventana a la vista: actualiza esa ventana.
+  if (manual && _venMarcoActivo() && _ven.activa) { try { return await _ven.activa.ifr.contentWindow.ejecutarRefresco(true); } catch (e) { return; } }
+  if (!manual && _venOculta()) return;   // ventana minimizada: se actualiza al volver a ella
   const panelActivo = document.querySelector('.panel.on');
   if(!panelActivo) return;
   const p = panelActivo.id.replace('p-','');
@@ -1394,6 +1401,8 @@ function _focoBuscador(id, ms = 100){
 }
 
 function go(p,opts = {}) {
+  // En la compu, el marco abre las pantallas en ventanas (js/ventanas.js).
+  if (_venAntesDeGo(p)) return;
   // Limpiar overlays de confirmación huérfanos: si quedó alguno vivo de un
   // flujo previo (cobro o pedido confirmado), se elimina al navegar a
   // cualquier otro panel. Evita que "tape" la pantalla destino.
@@ -1873,6 +1882,7 @@ function f3NavKey(e){
 
 function f3Seleccionar(tipo, id){
   f3Cerrar();
+  if(_venMarcoActivo()){ _venF3(tipo, id); return; }   // desde el menú: en una ventana
   if(tipo==='cliente'){
     go('clientes');
     setTimeout(()=>{

@@ -42,6 +42,7 @@ Formato `AAAAMMDD-NN` (ej: `20260922-01`). Sin esto el service worker puede segu
 | `logistica.js` | Cargas, remitos de despacho, hoja de ruta |
 | `teclado.js` | Teclado estilo Eternum, menú principal y barra de teclas (solo compu) |
 | `pestanas.js` | Varias pestañas: direcciones `#/...`, avisos entre pestañas, sesión compartida (solo compu) |
+| `ventanas.js` | Ventanas internas: varias pantallas a la vez en una pestaña, barra de ventanas, Ctrl+1…8 / F6 / F9 / F4 (solo compu; va antes que `app.js`) |
 | `movil_header_observer.js` | Observer que oculta el topbar duplicado en pantallas móviles de vendedor |
 
 ---
@@ -111,6 +112,17 @@ Todo depende de `_pestActiva()` (compu + vista de escritorio); en el celular no 
 - **Saldos y stock:** antes de calcular uno para grabarlo, llamar a `_releer(tabla, [objetos])`. Achica el riesgo de pisarse, no lo elimina: pendiente pasar esas cuentas a Supabase.
 - **Salir** cierra la sesión de todas las pestañas de ese navegador, no la del celular.
 
+### Ventanas internas (solo compu, `js/ventanas.js`)
+
+En la compu, la pestaña es un **marco**: barra de arriba, menú principal, barra de ventanas abajo, y las ventanas. Cada ventana es un `<iframe>` con la app entera (su `window.name` empieza con `lila-ventana-`), así cada una tiene sus propios datos y formularios: dos remitos rápidos a la vez no se mezclan. Minimizar es solo esconderla (`visibility`, no `display:none`, para que los gráficos y el cursor sigan andando).
+
+- **En el marco, `go(p)` no cambia de pantalla:** abre `p` en una ventana, o trae al frente la que ya la muestra (`_venAntesDeGo`, `_venAbrir`). Adentro de una ventana, `go('menu')` muestra el menú del marco y la ventana queda.
+- **Historial propio:** cada ventana (y el marco) reemplaza `history.pushState/back/...` por una pila en memoria (`_venHistoriaPropia`). El de la pestaña tiene solo dos pasos fijos, para que el Atrás del navegador vaya a la ventana a la vista y no se vaya del sistema. Por eso `ventanas.js` carga **antes** que `app.js`.
+- **Funciones que el marco llama en una ventana** (o la ventana en el marco) tienen que ser `function`, no `let`/`const`: solo esas se ven de un frame al otro. No guardar en el marco objetos creados en una ventana (al cerrarla quedaría toda en memoria): pasar textos y números.
+- **Abrir rápido:** las lecturas de la base quedan en el marco 3 minutos (`_venCacheMapa`). Una ventana las usa solo mientras arranca, y cualquier grabación borra las de esa tabla.
+- **F5** vuelve a abrir las mismas ventanas (lista en `sessionStorage`, por pestaña). Lo no grabado se pierde: el navegador pregunta antes.
+- **Sin guardar:** `_pestDatosSinGuardar()` (pestanas.js) decide el ● de la barra, la pregunta al cerrar con F4 y la de Salir.
+
 ### Breadcrumb (migas de pan)
 
 En vista PC, el topbar muestra en el centro la ruta de navegación:
@@ -129,14 +141,17 @@ Botón 🔄 en el topbar + auto-refresco cada 25s en paneles que se suscriben co
 - `cobranza-hoy`: recarga cobros.
 - `carga`: recarga pedidos pendientes (solo en la vista nueva de carga).
 
-El auto-refresco se pausa cuando la pestaña está en background.
+El auto-refresco se pausa cuando la pestaña está en background o la ventana interna está minimizada (al volver a ella se actualiza enseguida). Con una ventana a la vista, el 🔄 de arriba actualiza esa ventana.
 
 ### Atajos de teclado (PC)
 
 - `F2`: buscador de cliente/proveedor.
 - `F3`: buscador global (clientes, productos, remitos).
 - `F8`: grabar / grabar e imprimir / solo imprimir.
-- `F9`: abrir la pantalla actual en otra pestaña.
+- `F9`: abrir la pantalla actual en una ventana nueva (en el menú: la opción marcada).
+- `Ctrl+1`…`Ctrl+8` (o `Alt`+número): ir a esa ventana; `Ctrl+9` la última, `Ctrl+0` el menú.
+- `F6` / `Mayús+F6`: ventana siguiente / anterior. `F4`: cerrar la ventana (pregunta si hay algo sin guardar).
+- `Fin` en la primera pantalla de una ventana: la cierra y vuelve al menú.
 - `Escape`: retroceso (cierra modal → sidebar → vuelve al panel base).
 - `Inicio`: ver detalle del comprobante en el input activo.
 - `↑↓`: navegar filas de tablas/autocompletar.

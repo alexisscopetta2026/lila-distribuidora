@@ -130,18 +130,33 @@ export async function laboratorio(datos) {
       return false;
     };
     p.lista = () => p.hasta(`typeof _pestActiva==='function' && _pestActiva() && document.getElementById('app-cargando').style.display==='none' && _navPanelActual`);
-    const COD = { F9: 120, Escape: 27, Enter: 13, End: 35 };
-    p.tecla = async key => {
+    // Teclas: la recibe la ventana (o el marco) que tiene el cursor, como con el teclado de verdad.
+    const COD = { F4: 115, F6: 117, F9: 120, Escape: 27, Enter: 13, End: 35 };
+    p.tecla = async (key, { ctrl = false, shift = false, alt = false } = {}) => {
       const k = COD[key] ? { key, code: key, windowsVirtualKeyCode: COD[key] }
+        : /^[0-9]$/.test(key) ? { key, code: 'Digit' + key, windowsVirtualKeyCode: 48 + +key, ...(ctrl || alt ? {} : { text: key }) }
         : { key, text: key, code: 'Key' + key.toUpperCase(), windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) };
-      await p.send('Input.dispatchKeyEvent', { type: 'keyDown', ...k });
-      await p.send('Input.dispatchKeyEvent', { type: 'keyUp', ...k });
+      const modifiers = (alt ? 1 : 0) | (ctrl ? 2 : 0) | (shift ? 8 : 0);
+      await p.send('Input.dispatchKeyEvent', { type: 'keyDown', modifiers, ...k });
+      await p.send('Input.dispatchKeyEvent', { type: 'keyUp', modifiers, ...k });
     };
-    p.clic = async (sel, { ctrl = false, boton = 'left' } = {}) => {
-      const r = await p.ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});if(!e)return null;e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2];})()`);
+    // Clic en un elemento del marco o, con ventana: n (o 'activa'), adentro de esa ventana.
+    p.clic = async (sel, { ctrl = false, boton = 'left', ventana = null } = {}) => {
+      const doc = ventana === null ? 'document' : `${VEN(ventana)}.ifr.contentDocument`;
+      const off = ventana === null ? '[0,0]' : `(b=>[b.x,b.y])(${VEN(ventana)}.ifr.getBoundingClientRect())`;
+      const r = await p.ev(`(()=>{const e=${doc}.querySelector(${JSON.stringify(sel)});if(!e)return null;e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect(),o=${off};return [o[0]+b.x+b.width/2,o[1]+b.y+b.height/2];})()`);
       if (!r) throw new Error('no existe ' + sel);
       for (const type of ['mousePressed', 'mouseReleased']) await p.send('Input.dispatchMouseEvent', { type, x: r[0], y: r[1], button: boton, clickCount: 1, modifiers: ctrl ? 2 : 0 });
     };
+    // Ventanas internas (js/ventanas.js): evaluar adentro de una (la que se ve, o la n-ésima de la barra).
+    const VEN = n => n === 'activa' || n === null ? '_ven.activa' : `_ven.lista[${n}]`;
+    p.w = (expr, n = 'activa') => p.ev(`(async()=>{const v=${VEN(n)};if(!v)throw new Error('no hay ventana ${n}');`
+      + `return await v.ifr.contentWindow.eval(${JSON.stringify('(' + expr + ')')});})()`);
+    p.wHasta = async (cond, ms = 10000, n = 'activa') => {
+      for (const fin = Date.now() + ms; Date.now() < fin; await sleep(100)) { try { if (await p.w(`!!(${cond})`, n)) return true; } catch {} }
+      return false;
+    };
+    p.wLista = (n = 'activa', ms = 15000) => p.wHasta(`window._venListo && document.getElementById('app-cargando').style.display==='none' && _navPanelActual`, ms, n);
     p.recargar = async () => { await p.ev(`window.__vieja=1`); p.send('Page.reload').catch(() => {}); await p.hasta(`!window.__vieja`); };
     p.frente = () => p.send('Page.bringToFront');
     p.cerrar = async () => { try { await fetch(`http://127.0.0.1:${puerto}/json/close/${t.id}`); } catch {} try { ws.close(); } catch {} };
